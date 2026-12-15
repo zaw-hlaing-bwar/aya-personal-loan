@@ -10,7 +10,7 @@ Stack: Node.js 24 + TypeScript + Express + MongoDB (backend), React + Vite (fron
 ## Run it locally
 
 Prerequisites: Node.js 24 (pinned in `.nvmrc`) and MongoDB on `127.0.0.1:27017`.
-The app uses its own databases, `personal_loan_los` and `personal_loan_los_test`, so it can share a MongoDB server with other projects.
+The app uses its own databases, `personal_loan_los` and one `personal_loan_los_test_<pid>` per test run (dropped when the run ends; set `TEST_MONGO_URL` to use a fixed one), so it can share a MongoDB server with other projects.
 
 ```bash
 nvm use             # switches this shell to Node 24 (from .nvmrc)
@@ -19,7 +19,7 @@ npm install
 npm run seed        # demo users, employer master, product configuration v1
 npm run demo        # optional: sample applications, limits, reviews and a pending change (empty database only)
 npm run dev         # API on :4000, web on http://localhost:5173
-npm test            # engine unit tests + end-to-end API tests (uses database personal_loan_los_test)
+npm test            # engine unit tests + end-to-end API tests (each run uses its own throwaway database)
 ```
 
 Configuration lives in `backend/.env` (copy `backend/.env.example`).
