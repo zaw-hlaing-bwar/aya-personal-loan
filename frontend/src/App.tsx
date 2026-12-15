@@ -18,6 +18,7 @@ import { UsersPage } from './pages/UsersPage';
 import { AuditPage } from './pages/AuditPage';
 import { CoreBankingPage } from './pages/CoreBankingPage';
 import { LimitReviewsPage } from './pages/LimitReviewsPage';
+import { EligibilityPage } from './pages/EligibilityPage';
 
 function Routed() {
   const { user, loading } = useAuth();
@@ -40,6 +41,7 @@ function Routed() {
         <Route path="config/employers" element={<EmployersPage />} />
         <Route path="config/negative-list" element={<NegativeListPage />} />
         <Route path="config/change-requests" element={<ChangeRequestsPage />} />
+        <Route path="config/eligibility-tests" element={<EligibilityPage />} />
         <Route path="admin/users" element={<UsersPage />} />
         <Route path="admin/audit" element={<AuditPage />} />
         <Route path="core-banking" element={<CoreBankingPage />} />

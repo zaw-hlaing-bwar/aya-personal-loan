@@ -14,6 +14,7 @@ function fromPreAssessment(pre: PreAssessment): ApplicantFormValue {
     ...empty,
     applicant: { ...empty.applicant, ...pre.applicant, employment: { ...empty.applicant.employment, ...pre.applicant.employment } },
     requestedLimit: pre.indicativeRange?.max ?? 0,
+    tenorMonths: pre.tenorMonths,
   };
 }
 
@@ -31,7 +32,7 @@ export function NewApplicationPage() {
     setBusy(true);
     setError(null);
     try {
-      const app = await api.post<Application>('/applications', { ...toPayload(value), preAssessmentId: pre?._id, tenorMonths: pre?.tenorMonths });
+      const app = await api.post<Application>('/applications', { ...toPayload(value), preAssessmentId: pre?._id });
       nav(`/applications/${app._id}`);
     } catch (err) {
       setError(errorText(err));

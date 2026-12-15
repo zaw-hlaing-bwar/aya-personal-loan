@@ -174,8 +174,16 @@ export async function buildAssessmentInput(
     cbs,
     screening,
     guarantors,
+    ...(coreBanking.hasLoanData === false ? { staffConfirm: NO_LOAN_DATA } : {}),
   };
 }
+
+/**
+ * Loan facts that a source without a loan book (AYAPay) cannot supply. Their rules (E10) must not
+ * pass on an empty default: they are shown as "staff to confirm".
+ */
+const LOAN_NOTE = 'Cannot be checked from AYA Pay. Staff to confirm.';
+const NO_LOAN_DATA: Record<string, string> = { 'loans.overdueDays': LOAN_NOTE, 'loans.activePersonalLoans': LOAN_NOTE };
 
 /** Rules E01–E14 read the application, the payroll account and core banking through this. */
 export function eligibilityInputFor(

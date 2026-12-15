@@ -11,18 +11,17 @@ import { Alert, Card, Loading, Modal } from '../components/ui';
 import { Field, MultiCheck, NumInput, Toggle } from '../components/config/fields';
 import { RulesEditor, Update } from '../components/config/RulesEditor';
 import { ScorecardEditor } from '../components/config/ScorecardEditor';
-import { ApprovalEditor, DocumentsEditor } from '../components/config/ListEditors';
+import { DocumentsEditor } from '../components/config/ListEditors';
 import { ChangeTable } from '../components/config/ChangeTable';
 import { ImpactPanel } from '../components/config/ImpactPanel';
 
 const TABS: { id: string; label: string; prefixes: string[] }[] = [
   { id: 'general', label: 'Product & segments', prefixes: ['', 'product', 'segmentation', 'offer'] },
-  { id: 'limits', label: 'Limits, grades & pricing', prefixes: ['limits', 'incomeMultipleByGrade', 'affordability', 'pricing', 'decision.recommendationByGrade', 'decision.autoDeclineGrades'] },
+  { id: 'limits', label: 'Limits, grades & pricing', prefixes: ['limits', 'eligibility', 'affordability', 'pricing', 'decision.recommendationByGrade', 'decision.autoDeclineGrades'] },
   { id: 'rules', label: 'Policy rules', prefixes: ['rules', 'decision.autoDeclineOnKnockout'] },
   { id: 'scorecard', label: 'Scorecard', prefixes: ['scorecard'] },
   { id: 'guarantors', label: 'Guarantors', prefixes: ['guarantor'] },
   { id: 'documents', label: 'Documents', prefixes: ['documents'] },
-  { id: 'approval', label: 'Approval chain', prefixes: ['approval'] },
   { id: 'review', label: 'Review & renewal', prefixes: ['review', 'renewal'] },
   { id: 'impact', label: 'Impact preview', prefixes: [] },
   { id: 'json', label: 'JSON', prefixes: [] },
@@ -32,6 +31,10 @@ const under = (path: string, prefix: string) =>
   prefix === '' ? path === '' : path === prefix || path.startsWith(`${prefix}.`);
 const tabOf = (path: string) => TABS.find((t) => t.prefixes.some((p) => under(path, p)))?.id ?? 'general';
 const draftKey = (version: number) => `los.configDraft.v${version}`;
+
+/** Eligible-amount settings (rule E14) in the current backend schema; not yet in the shared frontend type. */
+type EligibilityCfg = { salaryMultiple?: number; maxInstalmentPctOfSalary?: number };
+const eligOf = (d: ProductParams) => (d as ProductParams & { eligibility?: EligibilityCfg }).eligibility;
 
 export function ProductConfigEditPage() {
   const { hasRole } = useAuth();
@@ -188,21 +191,21 @@ export function ProductConfigEditPage() {
         <Card title="Product and segments">
           <div className="form-grid">
             <Field label="Product name" err={err('product.name')} wide>
-              <input value={draft.product.name} onChange={(e) => update((d) => { d.product.name = e.target.value; })} />
+              <input value={draft.product?.name ?? ''} onChange={(e) => update((d) => { if (d.product) d.product.name = e.target.value; })} />
             </Field>
-            <Field label="Product code / currency"><div className="static">{draft.product.code} · {draft.product.currency}</div></Field>
+            <Field label="Product code / currency"><div className="static">{draft.product?.code} · {draft.product?.currency}</div></Field>
             <Field label="Payroll segment: salary months needed (of last 6)" err={err('segmentation.payrollMinSalaryMonths')} hint="Fewer months means more customers count as payroll">
-              <NumInput value={draft.segmentation.payrollMinSalaryMonths} onChange={(v) => update((d) => { d.segmentation.payrollMinSalaryMonths = v ?? 0; })} />
+              <NumInput value={draft.segmentation?.payrollMinSalaryMonths} onChange={(v) => update((d) => { if (d.segmentation) d.segmentation.payrollMinSalaryMonths = v ?? 0; })} />
             </Field>
             <Field label="Existing customer: months of account history needed" err={err('segmentation.etbMinHistoryMonths')} hint="Below this, the customer is new-to-bank">
-              <NumInput value={draft.segmentation.etbMinHistoryMonths} onChange={(v) => update((d) => { d.segmentation.etbMinHistoryMonths = v ?? 0; })} />
+              <NumInput value={draft.segmentation?.etbMinHistoryMonths} onChange={(v) => update((d) => { if (d.segmentation) d.segmentation.etbMinHistoryMonths = v ?? 0; })} />
             </Field>
             <span />
             <Field label="Limit valid for (months)" err={err('offer.limitValidityMonths')}>
-              <NumInput value={draft.offer.limitValidityMonths} onChange={(v) => update((d) => { d.offer.limitValidityMonths = v ?? 0; })} />
+              <NumInput value={draft.offer?.limitValidityMonths} onChange={(v) => update((d) => { if (d.offer) d.offer.limitValidityMonths = v ?? 0; })} />
             </Field>
             <Field label="Customer must accept the offer within (days)" err={err('offer.offerExpiryDays')}>
-              <NumInput value={draft.offer.offerExpiryDays} onChange={(v) => update((d) => { d.offer.offerExpiryDays = v ?? 0; })} />
+              <NumInput value={draft.offer?.offerExpiryDays} onChange={(v) => update((d) => { if (d.offer) d.offer.offerExpiryDays = v ?? 0; })} />
             </Field>
           </div>
         </Card>
@@ -213,16 +216,32 @@ export function ProductConfigEditPage() {
           <Card title="Limit range">
             <div className="form-grid">
               <Field label="Minimum limit (MMK)" err={err('limits.minLimit')} hint="Below this, the application is declined">
-                <NumInput group value={draft.limits.minLimit} invalid={!!err('limits.minLimit')} onChange={(v) => update((d) => { d.limits.minLimit = v ?? 0; })} />
+                <NumInput group value={draft.limits?.minLimit} invalid={!!err('limits.minLimit')} onChange={(v) => update((d) => { if (d.limits) d.limits.minLimit = v ?? 0; })} />
               </Field>
               <Field label="Maximum limit (MMK)" err={err('limits.maxLimit')}>
-                <NumInput group value={draft.limits.maxLimit} onChange={(v) => update((d) => { d.limits.maxLimit = v ?? 0; })} />
+                <NumInput group value={draft.limits?.maxLimit} onChange={(v) => update((d) => { if (d.limits) d.limits.maxLimit = v ?? 0; })} />
               </Field>
               <Field label="Round limits down to (MMK)" err={err('limits.roundingUnit')}>
-                <NumInput group value={draft.limits.roundingUnit} onChange={(v) => update((d) => { d.limits.roundingUnit = v ?? 0; })} />
+                <NumInput group value={draft.limits?.roundingUnit} onChange={(v) => update((d) => { if (d.limits) d.limits.roundingUnit = v ?? 0; })} />
               </Field>
             </div>
           </Card>
+          {eligOf(draft) && (
+            <Card title="Eligible amount">
+              <div className="form-grid">
+                <Field label="Salary multiple (× monthly salary)" err={err('eligibility.salaryMultiple')} hint="The loan can be at most this many months of salary">
+                  <NumInput value={eligOf(draft)?.salaryMultiple} invalid={!!err('eligibility.salaryMultiple')} onChange={(v) => update((d) => { const e = eligOf(d); if (e) e.salaryMultiple = v ?? 0; })} />
+                </Field>
+                <Field label="Maximum instalments (% of monthly salary)" err={err('eligibility.maxInstalmentPctOfSalary')} hint="All monthly instalments, including this loan, must stay within this share of salary">
+                  <NumInput value={eligOf(draft)?.maxInstalmentPctOfSalary} invalid={!!err('eligibility.maxInstalmentPctOfSalary')} onChange={(v) => update((d) => { const e = eligOf(d); if (e) e.maxInstalmentPctOfSalary = v ?? 0; })} />
+                </Field>
+                <Field label="Assumed tenor (months)" err={err('affordability.assumedTenorMonths')} hint="Used when the application does not give a tenor">
+                  <NumInput value={draft.affordability?.assumedTenorMonths} invalid={!!err('affordability.assumedTenorMonths')} onChange={(v) => update((d) => { if (d.affordability) d.affordability.assumedTenorMonths = v ?? 0; })} />
+                </Field>
+              </div>
+              <p className="small muted">Eligible amount = the lower of the product maximum and salary × the salary multiple, reduced if needed so that all monthly instalments stay within the salary share.</p>
+            </Card>
+          )}
           <div className="grid cols-2">
             <Card title="By segment">
               <table className="edit-table">
@@ -231,27 +250,29 @@ export function ProductConfigEditPage() {
                   {SEGMENTS.map((s) => (
                     <tr key={s}>
                       <td><b>{s}</b></td>
-                      <td><NumInput ariaLabel={`${s} cap`} group value={draft.limits.segmentCaps[s]} invalid={!!err(`limits.segmentCaps.${s}`)} onChange={(v) => update((d) => { d.limits.segmentCaps[s] = v ?? 0; })} /></td>
-                      <td><NumInput ariaLabel={`${s} haircut`} value={draft.affordability.incomeHaircutPctBySegment[s]} invalid={!!err(`affordability.incomeHaircutPctBySegment.${s}`)} onChange={(v) => update((d) => { d.affordability.incomeHaircutPctBySegment[s] = v ?? 0; })} width={90} /></td>
+                      <td><NumInput ariaLabel={`${s} cap`} group value={draft.limits?.segmentCaps?.[s]} invalid={!!err(`limits.segmentCaps.${s}`)} onChange={(v) => update((d) => { if (d.limits?.segmentCaps) d.limits.segmentCaps[s] = v ?? 0; })} /></td>
+                      <td><NumInput ariaLabel={`${s} haircut`} value={draft.affordability?.incomeHaircutPctBySegment?.[s]} invalid={!!err(`affordability.incomeHaircutPctBySegment.${s}`)} onChange={(v) => update((d) => { if (d.affordability?.incomeHaircutPctBySegment) d.affordability.incomeHaircutPctBySegment[s] = v ?? 0; })} width={90} /></td>
                     </tr>
                   ))}
                 </tbody>
               </table>
-              <p className="small muted">The haircut lowers the income used for the limit, because less is known about ETB and NTB income.</p>
+              <p className="small muted">The haircut lowers the income used for the assessment, because less is known about ETB and NTB income.</p>
             </Card>
             <Card title="Affordability and pricing">
               <div className="form-grid cols-2">
-                <Field label="Instalment assumed over (months)" err={err('affordability.assumedTenorMonths')} hint="Used to turn a full drawdown into a monthly payment">
-                  <NumInput value={draft.affordability.assumedTenorMonths} onChange={(v) => update((d) => { d.affordability.assumedTenorMonths = v ?? 0; })} />
-                </Field>
+                {!eligOf(draft) && (
+                  <Field label="Assumed tenor (months)" err={err('affordability.assumedTenorMonths')} hint="Used when the application does not give a tenor">
+                    <NumInput value={draft.affordability?.assumedTenorMonths} onChange={(v) => update((d) => { if (d.affordability) d.affordability.assumedTenorMonths = v ?? 0; })} />
+                  </Field>
+                )}
                 <Field label="Hidden-debt buffer (% of income)" err={err('affordability.obligationBufferPct')} hint="Covers debts at other lenders we cannot see">
-                  <NumInput value={draft.affordability.obligationBufferPct} onChange={(v) => update((d) => { d.affordability.obligationBufferPct = v ?? 0; })} />
+                  <NumInput value={draft.affordability?.obligationBufferPct} onChange={(v) => update((d) => { if (d.affordability) d.affordability.obligationBufferPct = v ?? 0; })} />
                 </Field>
                 <Field label="Interest rate ceiling (% a year)" err={err('pricing.maxAnnualRatePct')}>
-                  <NumInput value={draft.pricing.maxAnnualRatePct} onChange={(v) => update((d) => { d.pricing.maxAnnualRatePct = v ?? 0; })} />
+                  <NumInput value={draft.pricing?.maxAnnualRatePct} onChange={(v) => update((d) => { if (d.pricing) d.pricing.maxAnnualRatePct = v ?? 0; })} />
                 </Field>
                 <Field label="Processing fee (%)" err={err('pricing.processingFeePct')}>
-                  <NumInput value={draft.pricing.processingFeePct} onChange={(v) => update((d) => { d.pricing.processingFeePct = v ?? 0; })} />
+                  <NumInput value={draft.pricing?.processingFeePct} onChange={(v) => update((d) => { if (d.pricing) d.pricing.processingFeePct = v ?? 0; })} />
                 </Field>
               </div>
             </Card>
@@ -259,52 +280,50 @@ export function ProductConfigEditPage() {
           <Card title="By risk grade">
             <table className="edit-table">
               <thead>
-                <tr><th>Grade</th><th>Income multiple (×)</th><th>Max debt-to-income (%)</th><th>Interest rate (% a year)</th><th>Recommendation</th><th>Decline automatically</th></tr>
+                <tr><th>Grade</th><th>Interest rate (% a year)</th><th>Recommendation</th><th>Decline automatically</th></tr>
               </thead>
               <tbody>
                 {GRADES.map((g) => (
                   <tr key={g}>
                     <td><span className={`grade ${g}`}>{g}</span></td>
-                    <td><NumInput ariaLabel={`Grade ${g} income multiple`} value={draft.incomeMultipleByGrade[g]} invalid={!!err(`incomeMultipleByGrade.${g}`)} width={90} onChange={(v) => update((d) => { d.incomeMultipleByGrade[g] = v ?? 0; })} /></td>
-                    <td><NumInput ariaLabel={`Grade ${g} DBR cap`} value={draft.affordability.dbrCapPctByGrade[g]} invalid={!!err(`affordability.dbrCapPctByGrade.${g}`)} width={90} onChange={(v) => update((d) => { d.affordability.dbrCapPctByGrade[g] = v ?? 0; })} /></td>
-                    <td><NumInput ariaLabel={`Grade ${g} rate`} value={draft.pricing.annualRatePctByGrade[g]} invalid={!!err(`pricing.annualRatePctByGrade.${g}`)} width={90} onChange={(v) => update((d) => { d.pricing.annualRatePctByGrade[g] = v ?? 0; })} /></td>
+                    <td><NumInput ariaLabel={`Grade ${g} rate`} value={draft.pricing?.annualRatePctByGrade?.[g]} invalid={!!err(`pricing.annualRatePctByGrade.${g}`)} width={90} onChange={(v) => update((d) => { if (d.pricing?.annualRatePctByGrade) d.pricing.annualRatePctByGrade[g] = v ?? 0; })} /></td>
                     <td>
-                      <select aria-label={`Grade ${g} recommendation`} value={draft.decision.recommendationByGrade[g]} onChange={(e) => update((d) => { d.decision.recommendationByGrade[g] = e.target.value as 'APPROVE'; })}>
+                      <select aria-label={`Grade ${g} recommendation`} value={draft.decision?.recommendationByGrade?.[g] ?? ''} onChange={(e) => update((d) => { if (d.decision?.recommendationByGrade) d.decision.recommendationByGrade[g] = e.target.value as 'APPROVE'; })}>
                         <option value="APPROVE">Approve</option><option value="REFER">Refer</option><option value="DECLINE">Decline</option>
                       </select>
                     </td>
                     <td>
-                      <input type="checkbox" aria-label={`Decline grade ${g} automatically`} checked={draft.decision.autoDeclineGrades.includes(g)}
-                        onChange={(e) => update((d) => { d.decision.autoDeclineGrades = GRADES.filter((x) => (x === g ? e.target.checked : d.decision.autoDeclineGrades.includes(x))); })} />
+                      <input type="checkbox" aria-label={`Decline grade ${g} automatically`} checked={(draft.decision?.autoDeclineGrades ?? []).includes(g)}
+                        onChange={(e) => update((d) => { if (!d.decision) return; const cur = d.decision.autoDeclineGrades ?? []; d.decision.autoDeclineGrades = GRADES.filter((x) => (x === g ? e.target.checked : cur.includes(x))); })} />
                     </td>
                   </tr>
                 ))}
               </tbody>
             </table>
-            <p className="small muted">Limit = the lowest of: income × multiple, what the debt-to-income cap leaves after existing payments and the buffer, the segment cap, the product maximum and the amount requested. Then rounded down.</p>
+            <p className="small muted">The grade sets the interest rate and the recommendation. The amount itself comes from the eligible amount settings above.</p>
           </Card>
         </>
       )}
 
       {tab === 'rules' && (
-        <Card title={`Policy rules (${draft.rules.length})`}>
-          <Toggle checked={draft.decision.autoDeclineOnKnockout} onChange={(v) => update((d) => { d.decision.autoDeclineOnKnockout = v; })}>
+        <Card title={`Policy rules (${(draft.rules ?? []).length})`}>
+          <Toggle checked={!!draft.decision?.autoDeclineOnKnockout} onChange={(v) => update((d) => { if (d.decision) d.decision.autoDeclineOnKnockout = v; })}>
             Decline automatically when a knock-out rule fails (otherwise a person decides)
           </Toggle>
           <p className="small muted">Each rule must pass. A rule limited to some segments is skipped for the others. A rule on a data field with no data fails.</p>
-          <RulesEditor rules={draft.rules} prefix="rules" update={update} facts={factList} err={err} errsUnder={msgsUnder} allowReview={false}
+          <RulesEditor rules={draft.rules ?? []} prefix="rules" update={update} facts={factList} err={err} errsUnder={msgsUnder} allowReview={false}
             severities={[['KNOCKOUT', 'Decline (knock-out)'], ['REFER', 'Refer to a person']]} />
         </Card>
       )}
 
-      {tab === 'scorecard' && (
+      {tab === 'scorecard' && draft.scorecard && (
         <Card title="Scorecard">
           <ScorecardEditor sc={draft.scorecard} update={update} facts={factList} err={err}
             errsUnder={(p) => issuesUnder(p).filter((e) => !e.path.includes('.bins.')).map((e) => e.message)} />
         </Card>
       )}
 
-      {tab === 'guarantors' && (
+      {tab === 'guarantors' && draft.guarantor && (
         <Card title="Guarantor policy">
           <div className="form-grid">
             <Field label="Guarantors required (at least)" err={err('guarantor.minCount')} hint="Must be 1 or more: guarantors are always required">
@@ -330,18 +349,12 @@ export function ProductConfigEditPage() {
       )}
 
       {tab === 'documents' && (
-        <Card title={`Required documents (${draft.documents.length})`}>
-          <DocumentsEditor documents={draft.documents} update={update} err={err} />
+        <Card title={`Required documents (${(draft.documents ?? []).length})`}>
+          <DocumentsEditor documents={draft.documents ?? []} update={update} err={err} />
         </Card>
       )}
 
-      {tab === 'approval' && (
-        <Card title="Approval chain (step by step, by limit amount)">
-          <ApprovalEditor approval={draft.approval} update={update} err={err} errsUnder={msgsUnder} roles={[]} />
-        </Card>
-      )}
-
-      {tab === 'review' && (
+      {tab === 'review' && draft.review && draft.renewal && (
         <>
           <div className="grid cols-2">
             <Card title="Periodic review">
@@ -364,7 +377,7 @@ export function ProductConfigEditPage() {
                   <NumInput value={draft.review.minMonthsBeforeIncrease} onChange={(v) => update((d) => { d.review.minMonthsBeforeIncrease = v ?? 0; })} />
                 </Field>
                 <Field label="Grades that can get an increase" err={err('review.increaseEligibleGrades')}>
-                  <MultiCheck options={GRADES} value={draft.review.increaseEligibleGrades} onChange={(v) => update((d) => { d.review.increaseEligibleGrades = v; })} />
+                  <MultiCheck options={GRADES} value={draft.review.increaseEligibleGrades ?? []} onChange={(v) => update((d) => { d.review.increaseEligibleGrades = v; })} />
                 </Field>
               </div>
             </Card>
@@ -379,9 +392,9 @@ export function ProductConfigEditPage() {
               </Toggle>
             </Card>
           </div>
-          <Card title={`Review rules (${draft.review.rules.length})`}>
+          <Card title={`Review rules (${(draft.review.rules ?? []).length})`}>
             <p className="small muted">Checked at each review. Segments mean the segment at approval. Review-only data fields (grade change, income change, months active) are available here.</p>
-            <RulesEditor rules={draft.review.rules} prefix="review.rules" update={update} facts={factList} err={err} errsUnder={msgsUnder} allowReview
+            <RulesEditor rules={draft.review.rules ?? []} prefix="review.rules" update={update} facts={factList} err={err} errsUnder={msgsUnder} allowReview
               severities={[['FREEZE', 'Freeze the limit'], ['REVIEW', 'Send to an analyst']]} />
           </Card>
         </>

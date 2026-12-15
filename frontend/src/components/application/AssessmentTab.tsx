@@ -37,7 +37,7 @@ export function AssessmentTab({ app }: { app: Application }) {
       {!a ? (
         <Card><div className="empty">Not assessed yet. The assessment runs when the application is submitted.</div></Card>
       ) : (
-        <AssessmentView a={a} isPreview={!!preview} />
+        <AssessmentView a={a} isPreview={!!preview} route={preview ? undefined : app.approval} />
       )}
       {!preview && app.assessmentHistory.length > 0 && (
         <p className="small muted">{app.assessmentHistory.length} earlier assessment(s) kept in history (before resubmission).</p>
@@ -46,7 +46,8 @@ export function AssessmentTab({ app }: { app: Application }) {
   );
 }
 
-function AssessmentView({ a, isPreview }: { a: Assessment; isPreview: boolean }) {
+/** `route`: the approval route chosen when the application was submitted (a trial assessment has none yet). */
+function AssessmentView({ a, isPreview, route }: { a: Assessment; isPreview: boolean; route?: Application['approval'] }) {
   const maxConstraint = Math.max(...a.limit.constraints.map((c) => c.amount ?? 0), 1);
   const scoreMax = 1000;
   return (
@@ -69,9 +70,9 @@ function AssessmentView({ a, isPreview }: { a: Assessment; isPreview: boolean })
             <ul>{a.reasons.map((r) => <li key={r.code}><span className="mono">{r.code}</span> — {r.message}</li>)}</ul>
           </>
         )}
-        {a.approvalTier && (
+        {route && (
           <p className="small muted">
-            Approval route: <b>{a.approvalTier.name}</b> — {a.approvalTier.steps.map((s) => s.name).join(' → ')}
+            Approval route: <b>{route.tierName}</b> — {route.steps.map((s) => s.name).join(' → ')}
           </p>
         )}
       </Card>
@@ -91,10 +92,10 @@ function AssessmentView({ a, isPreview }: { a: Assessment; isPreview: boolean })
           <KV rows={[
             ['Known monthly obligations', mmk(a.limit.monthlyObligations)],
             ['With safety buffer', <>{mmk(a.limit.bufferedObligations)} <span className="small muted">(other lenders not visible)</span></>],
-            ['DBR cap', `${a.limit.dbrCapPct}%`],
+            ['Instalment ceiling', `${a.limit.maxInstalmentPct}% of assessed income`],
             ['Room for new instalment', mmk(a.limit.maxInstalment)],
-            ['Instalment if fully drawn', `${mmk(a.limit.instalmentAtFullDraw)} over ${a.limit.assumedTenorMonths} months at ${a.pricing.annualRatePct}%`],
-            ['DBR if fully drawn', a.limit.dbrAtFullDrawPct === null ? '—' : `${a.limit.dbrAtFullDrawPct}%`],
+            ['Instalment if fully drawn', `${mmk(a.limit.instalmentAtFullDraw)} over ${a.limit.tenorMonths} months at ${a.pricing.annualRatePct}%`],
+            ['All instalments to income if fully drawn', a.limit.instalmentsToIncomePct === null ? '—' : `${a.limit.instalmentsToIncomePct}%`],
           ]} />
         </Card>
       </div>
@@ -118,17 +119,22 @@ function AssessmentView({ a, isPreview }: { a: Assessment; isPreview: boolean })
       </Card>
 
       <Card title="Policy rules">
+        {a.ruleResults.some((r) => r.manual) && (
+          <Alert tone="warn">
+            Not checked by the system, staff to confirm before approval: {a.ruleResults.filter((r) => r.manual).map((r) => r.description).join('; ')}. AYA Pay holds no loan records.
+          </Alert>
+        )}
         <table>
           <thead><tr><th>Rule</th><th>Type</th><th>Check</th><th>Actual</th><th>Result</th></tr></thead>
           <tbody>
             {a.ruleResults.map((r) => (
-              <tr key={r.code} style={!r.applicable ? { opacity: 0.5 } : undefined}>
+              <tr key={r.code} style={!r.applicable && !r.manual ? { opacity: 0.5 } : undefined}>
                 <td>{r.description}<div className="small muted mono">{r.code}</div></td>
                 <td><Badge value={r.severity} tone={r.severity === 'KNOCKOUT' ? 'bad' : 'warn'} /></td>
                 <td className="mono small">{r.fact} {r.operator} {fact(r.expected)}</td>
                 <td className="mono small">{fact(r.actual)}</td>
-                <td>{!r.applicable ? <span className="muted small">n/a</span> : r.passed ? <span className="pass">Pass</span> : <span className="fail">Fail</span>}
-                  {r.note && r.applicable && <div className="small muted">{r.note}</div>}</td>
+                <td>{r.manual ? <span className="badge warn">Staff to confirm</span> : !r.applicable ? <span className="muted small">n/a</span> : r.passed ? <span className="pass">Pass</span> : <span className="fail">Fail</span>}
+                  {r.note && (r.applicable || r.manual) && <div className="small muted">{r.note}</div>}</td>
               </tr>
             ))}
           </tbody>

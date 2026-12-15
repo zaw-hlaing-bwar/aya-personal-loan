@@ -8,6 +8,7 @@ import { useAsync } from '../lib/useAsync';
 import type { PreAssessment } from '../lib/types';
 import { Alert, Card, Loading } from '../components/ui';
 import { NrcHint, NrcInput } from '../components/NrcField';
+import { EMPLOYMENT_TYPES, isContract, needsPreviousJob } from '../lib/employment';
 
 const OUTCOME: Record<PreAssessment['outcome'], { text: string; tone: string }> = {
   ELIGIBLE: { text: 'Eligible to proceed', tone: 'ok' },
@@ -31,15 +32,7 @@ const emptyForm = () => ({
 });
 type FormValue = ReturnType<typeof emptyForm>;
 
-const isSalaried = (v: FormValue) => v.employmentType === 'SALARIED' || v.employmentType === 'GOVERNMENT';
-const isContract = (v: FormValue) => v.employmentType === 'PART_TIME' || v.employmentType === 'PAID_VOLUNTEER';
-/** Salaried staff under two years in the job also give their previous job's dates. */
-function needsPreviousJob(v: FormValue) {
-  if (!isSalaried(v) || !v.joinDate) return false;
-  const twoYearsAgo = new Date();
-  twoYearsAgo.setFullYear(twoYearsAgo.getFullYear() - 2);
-  return new Date(v.joinDate) > twoYearsAgo;
-}
+const withPreviousJob = (v: FormValue) => needsPreviousJob(v.employmentType, v.joinDate);
 
 const toRequest = (v: FormValue, consent: boolean) => ({
   consent,
@@ -50,9 +43,9 @@ const toRequest = (v: FormValue, consent: boolean) => ({
     employment: {
       employmentType: v.employmentType,
       joinDate: v.joinDate || null,
-      previousJobStart: (needsPreviousJob(v) && v.previousJobStart) || null,
-      previousJobEnd: (needsPreviousJob(v) && v.previousJobEnd) || null,
-      contractEndDate: (isContract(v) && v.contractEndDate) || null,
+      previousJobStart: (withPreviousJob(v) && v.previousJobStart) || null,
+      previousJobEnd: (withPreviousJob(v) && v.previousJobEnd) || null,
+      contractEndDate: (isContract(v.employmentType) && v.contractEndDate) || null,
     },
     declaredMonthlyIncome: v.declaredMonthlyIncome, declaredMonthlyObligations: v.declaredMonthlyObligations,
   },
@@ -98,18 +91,14 @@ function PreAssessmentForm({ value, onChange }: { value: FormValue; onChange: (v
         <label className="field">
           {t('Employment type')}
           <select value={value.employmentType} onChange={(e) => set({ employmentType: e.target.value })}>
-            <option value="SALARIED">{t('Salaried')}</option>
-            <option value="GOVERNMENT">{t('Government')}</option>
-            <option value="SELF_EMPLOYED">{t('Self-employed')}</option>
-            <option value="PART_TIME">{t('Part-time')}</option>
-            <option value="PAID_VOLUNTEER">{t('Paid volunteer')}</option>
+            {EMPLOYMENT_TYPES.map(([code, text]) => <option key={code} value={code}>{t(text)}</option>)}
           </select>
         </label>
         <label className="field">
           {t('Date joined current job')}
           <input type="date" value={value.joinDate} onChange={(e) => set({ joinDate: e.target.value })} />
         </label>
-        {isContract(value) ? (
+        {isContract(value.employmentType) ? (
           <label className="field">
             {t('Contract end date')}
             <input type="date" value={value.contractEndDate} onChange={(e) => set({ contractEndDate: e.target.value })} />
@@ -117,7 +106,7 @@ function PreAssessmentForm({ value, onChange }: { value: FormValue; onChange: (v
         ) : (
           <span />
         )}
-        {needsPreviousJob(value) && (
+        {withPreviousJob(value) && (
           <>
             <label className="field">
               {t('Previous job: start date')}

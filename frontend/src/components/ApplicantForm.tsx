@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { api } from '../lib/api';
+import { EMPLOYMENT_TYPES, isContract, needsPreviousJob } from '../lib/employment';
 import { label, mmk } from '../lib/format';
 import { useT } from '../lib/i18n';
 import { NrcHint, NrcInput } from './NrcField';
@@ -10,6 +11,8 @@ import { Alert } from './ui';
 export interface ApplicantFormValue {
   applicant: Applicant;
   requestedLimit: number;
+  /** Loan tenor in months (rule E09). */
+  tenorMonths: number | null;
   purpose: string;
 }
 
@@ -17,10 +20,15 @@ export const emptyApplicant = (): ApplicantFormValue => ({
   applicant: {
     fullName: '', nrc: '', dateOfBirth: '', gender: undefined, maritalStatus: undefined, phone: '', email: '',
     address: { line: '', township: '', region: '' }, residenceYears: 0, dependents: 0,
-    employment: { employerId: null, employerName: '', employmentType: 'SALARIED', position: '', employmentMonths: 0 },
+    employment: {
+      employerId: null, employerName: '', employmentType: 'SALARIED', position: '', employmentMonths: 0,
+      joinDate: null, previousJobStart: null, previousJobEnd: null, contractEndDate: null,
+    },
+    payrollAccountNo: '', mobileRegisteredOwnName: false, hrLetterDate: null,
     declaredMonthlyIncome: 0, declaredMonthlyObligations: 0, documentedMonthlyIncome: null,
   },
   requestedLimit: 0,
+  tenorMonths: 24,
   purpose: '',
 });
 
@@ -53,6 +61,10 @@ export function ApplicantForm({
   const setEmp = (patch: Partial<Applicant['employment']>) => set({ employment: { ...a.employment, ...patch } });
   const setAddr = (patch: Partial<NonNullable<Applicant['address']>>) => set({ address: { ...a.address, ...patch } });
   const numIn = (v: string) => (v === '' ? 0 : Number(v));
+  /** A date input for an optional date kept as YYYY-MM-DD (or an ISO date from the server), null when empty. */
+  const dateIn = (value: string | null | undefined, onPick: (v: string | null) => void) => (
+    <input type="date" value={value?.slice(0, 10) ?? ''} onChange={(e) => onPick(e.target.value || null)} />
+  );
 
   const doLookup = async () => {
     setLookupMsg(null);
@@ -140,6 +152,10 @@ export function ApplicantForm({
           {t('Dependents')}
           <input type="number" min={0} value={a.dependents} onChange={(e) => set({ dependents: numIn(e.target.value) })} />
         </label>
+        <label className="actions span-3" style={{ flexWrap: 'nowrap' }}>
+          <input type="checkbox" checked={!!a.mobileRegisteredOwnName} onChange={(e) => set({ mobileRegisteredOwnName: e.target.checked })} />
+          <span>{t('The mobile number is registered in the customer’s own name')}</span>
+        </label>
         <label className="field span-2">
           {t('Address')}
           <input value={a.address?.line ?? ''} onChange={(e) => setAddr({ line: e.target.value })} />
@@ -180,7 +196,7 @@ export function ApplicantForm({
         <label className="field">
           {t('Employment type')}
           <select value={a.employment.employmentType} onChange={(e) => setEmp({ employmentType: e.target.value })}>
-            <option value="SALARIED">{t('Salaried')}</option><option value="GOVERNMENT">{t('Government')}</option><option value="SELF_EMPLOYED">{t('Self-employed')}</option>
+            {EMPLOYMENT_TYPES.map(([code, text]) => <option key={code} value={code}>{t(text)}</option>)}
           </select>
         </label>
         <label className="field">
@@ -188,8 +204,50 @@ export function ApplicantForm({
           <input value={a.employment.position ?? ''} onChange={(e) => setEmp({ position: e.target.value })} />
         </label>
         <label className="field">
+          {t('Date joined current job')}
+          {dateIn(a.employment.joinDate, (joinDate) => setEmp({ joinDate }))}
+        </label>
+        <label className="field">
           {t('Months with employer')}
-          <input type="number" min={0} value={a.employment.employmentMonths} onChange={(e) => setEmp({ employmentMonths: numIn(e.target.value) })} />
+          <input
+            type="number" min={0} value={a.employment.employmentMonths ?? ''} disabled={!!a.employment.joinDate}
+            onChange={(e) => setEmp({ employmentMonths: numIn(e.target.value) })}
+          />
+          {a.employment.joinDate && <span className="small muted">{t('Worked out from the join date')}</span>}
+        </label>
+        {needsPreviousJob(a.employment.employmentType, a.employment.joinDate) && (
+          <>
+            <label className="field">
+              {t('Previous job: start date')}
+              {dateIn(a.employment.previousJobStart, (previousJobStart) => setEmp({ previousJobStart }))}
+            </label>
+            <label className="field">
+              {t('Previous job: end date')}
+              {dateIn(a.employment.previousJobEnd, (previousJobEnd) => setEmp({ previousJobEnd }))}
+            </label>
+            <span />
+          </>
+        )}
+        {isContract(a.employment.employmentType) && (
+          <>
+            <label className="field">
+              {t('Contract end date')}
+              {dateIn(a.employment.contractEndDate, (contractEndDate) => setEmp({ contractEndDate }))}
+            </label>
+            <span />
+            <span />
+          </>
+        )}
+        <label className="field">
+          {t('Payroll account number (11 digits)')}
+          <input
+            inputMode="numeric" className="mono" value={a.payrollAccountNo ?? ''}
+            onChange={(e) => set({ payrollAccountNo: e.target.value.replace(/\D/g, '').slice(0, 20) })}
+          />
+        </label>
+        <label className="field">
+          {t('HR confirmation letter date')}
+          {dateIn(a.hrLetterDate, (hrLetterDate) => set({ hrLetterDate }))}
         </label>
         <span />
         <label className="field">
@@ -215,7 +273,14 @@ export function ApplicantForm({
           {t('Requested limit (MMK)')}
           <input type="number" min={0} step={100000} value={value.requestedLimit} onChange={(e) => onChange({ ...value, requestedLimit: numIn(e.target.value) })} />
         </label>
-        <label className="field span-2">
+        <label className="field">
+          {t('Loan tenor (months)')}
+          <input
+            type="number" min={1} max={120} value={value.tenorMonths ?? ''}
+            onChange={(e) => onChange({ ...value, tenorMonths: e.target.value === '' ? null : Number(e.target.value) })}
+          />
+        </label>
+        <label className="field">
           {t('Purpose')}
           <input value={value.purpose} onChange={(e) => onChange({ ...value, purpose: e.target.value })} />
         </label>
@@ -234,9 +299,17 @@ export function toPayload(v: ApplicantFormValue) {
       gender: a.gender || undefined,
       maritalStatus: a.maritalStatus || undefined,
       cbsCustomerId: undefined,
-      employment: { ...a.employment, employerId: a.employment.employerId || null },
+      employment: {
+        ...a.employment,
+        employerId: a.employment.employerId || null,
+        // Dates that the chosen employment type does not ask for are not sent on.
+        previousJobStart: needsPreviousJob(a.employment.employmentType, a.employment.joinDate) ? a.employment.previousJobStart || null : null,
+        previousJobEnd: needsPreviousJob(a.employment.employmentType, a.employment.joinDate) ? a.employment.previousJobEnd || null : null,
+        contractEndDate: isContract(a.employment.employmentType) ? a.employment.contractEndDate || null : null,
+      },
     },
     requestedLimit: v.requestedLimit,
+    tenorMonths: v.tenorMonths ?? undefined,
     purpose: v.purpose || undefined,
   };
 }

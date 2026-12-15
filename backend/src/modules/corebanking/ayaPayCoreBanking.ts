@@ -108,6 +108,8 @@ function pocketStatus(s: unknown): CbsAccount['status'] {
 }
 
 export class AyaPayCoreBankingAdapter implements CoreBankingAdapter {
+  /** AYAPay holds wallets and transactions only, no loans. */
+  readonly hasLoanData = false;
   private db: Promise<Db> | null = null;
 
   constructor(

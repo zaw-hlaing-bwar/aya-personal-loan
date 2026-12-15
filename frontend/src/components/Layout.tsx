@@ -36,6 +36,7 @@ export function Layout() {
             {link('/config/product', 'Product & policy')}
             {link('/config/employers', 'Employers')}
             {link('/config/negative-list', 'Negative list')}
+            {link('/config/eligibility-tests', 'Eligibility tests')}
             {hasRole('RISK_ADMIN', 'CREDIT_HEAD', 'ADMIN') && link('/config/change-requests', 'Change requests')}
           </>
         )}

@@ -21,6 +21,7 @@ export const MY: Record<string, string> = {
   'Product & policy': 'ထုတ်ကုန်နှင့် မူဝါဒ',
   Employers: 'အလုပ်ရှင်များ',
   'Negative list': 'အမည်ပျက်စာရင်း',
+  'Eligibility tests': 'အရည်အချင်းစစ်ဆေးမှု စမ်းသပ်ချက်များ',
   'Change requests': 'ပြင်ဆင်ရန် တောင်းဆိုချက်များ',
   Administration: 'စီမံခန့်ခွဲမှု',
   Users: 'အသုံးပြုသူများ',
@@ -295,6 +296,8 @@ export const MY: Record<string, string> = {
   'Previous job: end date': 'ယခင်အလုပ် - နုတ်ထွက်သည့်နေ့',
   'Payroll account number (11 digits)': 'လစာငွေစာရင်းအမှတ် (ဂဏန်း ၁၁ လုံး)',
   'Loan tenor (months)': 'ချေးငွေသက်တမ်း (လ)',
+  'HR confirmation letter date': 'HR ထောက်ခံစာ ထုတ်ပေးသည့်နေ့',
+  'Worked out from the join date': 'စတင်ဝင်ရောက်သည့်နေ့မှ တွက်ချက်သည်',
   'Indicative only: this is not a credit offer, commitment or final approval. Full KYC, document verification and credit approval still apply.':
     'ခန့်မှန်းချက်သာ ဖြစ်သည် - ဤသည်မှာ ချေးငွေကမ်းလှမ်းချက်၊ ကတိကဝတ် သို့မဟုတ် နောက်ဆုံးအတည်ပြုချက် မဟုတ်ပါ။ KYC အပြည့်အစုံ၊ စာရွက်စာတမ်း စစ်ဆေးခြင်းနှင့် ချေးငွေအတည်ပြုခြင်းတို့ ဆက်လက်လိုအပ်ပါသည်။',
   'Start formal application': 'တရားဝင် လျှောက်လွှာ စတင်မည်',

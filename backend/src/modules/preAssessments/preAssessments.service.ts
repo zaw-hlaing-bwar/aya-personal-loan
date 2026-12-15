@@ -82,6 +82,8 @@ export async function runPreAssessment(actor: Actor, input: z.infer<typeof runPr
     engineInput.guarantors = Array.from({ length: p.guarantor.minCount }, (_, i) => pendingGuarantor(i));
     deferredChecks = p.rules.filter((r) => r.enabled && isDeferred(r)).map((r) => r.description);
     assessment = runAssessment(engineInput, { ...p, rules: p.rules.filter((r) => !isDeferred(r)) });
+    // Checks the data source cannot make (E10 with AYA Pay) are also still open.
+    deferredChecks.push(...assessment.ruleResults.filter((r) => r.manual).map((r) => `${r.description}: staff to confirm`));
     outcome = OUTCOME[assessment.recommendation];
     reasons = reasonsOf(assessment);
   }

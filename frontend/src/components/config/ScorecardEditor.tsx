@@ -5,9 +5,9 @@ import { ErrFn, Field, FieldError, MultiCheck, NumInput, RowButtons, move } from
 import { FactSelect, Update } from './RulesEditor';
 
 const maxPoints = (a: ScorecardAttr) =>
-  Math.max(a.nullPoints, a.type === 'category' ? a.defaultPoints : -Infinity, ...a.bins.map((b) => b.points));
+  Math.max(a.nullPoints ?? 0, a.type === 'category' ? a.defaultPoints ?? 0 : -Infinity, ...(a.bins ?? []).map((b) => b.points));
 const minPoints = (a: ScorecardAttr) =>
-  Math.min(a.nullPoints, a.type === 'category' ? a.defaultPoints : Infinity, ...a.bins.map((b) => b.points));
+  Math.min(a.nullPoints ?? 0, a.type === 'category' ? a.defaultPoints ?? 0 : Infinity, ...(a.bins ?? []).map((b) => b.points));
 
 export function ScorecardEditor({ sc, update, facts, err, errsUnder }: {
   sc: ProductParams['scorecard'];
@@ -18,8 +18,10 @@ export function ScorecardEditor({ sc, update, facts, err, errsUnder }: {
 }) {
   const factBy = new Map(facts.map((f) => [f.key, f]));
   const editAttr = (i: number, fn: (a: ScorecardAttr) => void) => update((d) => fn(d.scorecard.attributes[i]));
-  const best = sc.baseScore + sc.attributes.reduce((s, a) => s + maxPoints(a), 0);
-  const worst = sc.baseScore + sc.attributes.reduce((s, a) => s + minPoints(a), 0);
+  const attributes = sc.attributes ?? [];
+  const cutoffs = sc.gradeCutoffs ?? [];
+  const best = (sc.baseScore ?? 0) + attributes.reduce((s, a) => s + maxPoints(a), 0);
+  const worst = (sc.baseScore ?? 0) + attributes.reduce((s, a) => s + minPoints(a), 0);
 
   return (
     <>
@@ -41,7 +43,7 @@ export function ScorecardEditor({ sc, update, facts, err, errsUnder }: {
       <table className="edit-table" style={{ maxWidth: 520 }}>
         <thead><tr><th>Grade</th><th>Minimum score</th><th /></tr></thead>
         <tbody>
-          {sc.gradeCutoffs.map((c, i) => (
+          {cutoffs.map((c, i) => (
             <tr key={i}>
               <td>
                 <select aria-label="Grade" value={c.grade} onChange={(e) => update((d) => { d.scorecard.gradeCutoffs[i].grade = e.target.value as typeof c.grade; })}>
@@ -61,8 +63,8 @@ export function ScorecardEditor({ sc, update, facts, err, errsUnder }: {
         <button type="button" onClick={() => update((d) => { d.scorecard.gradeCutoffs.push({ grade: 'E', minScore: -1_000_000 }); })}>+ Add grade</button>
       </div>
 
-      <h3>Attributes ({sc.attributes.length})</h3>
-      {sc.attributes.map((a, i) => {
+      <h3>Attributes ({attributes.length})</h3>
+      {attributes.map((a, i) => {
         const p = `scorecard.attributes.${i}`;
         const fact = factBy.get(a.fact);
         const options = fact ? KIND_VALUES[fact.kind] : undefined;
@@ -74,7 +76,7 @@ export function ScorecardEditor({ sc, update, facts, err, errsUnder }: {
               <span className="small muted">up to {num(maxPoints(a))} points</span>
               <RowButtons what={`attribute ${a.code}`} onRemove={() => update((d) => { d.scorecard.attributes.splice(i, 1); })}
                 onUp={i > 0 ? () => update((d) => move(d.scorecard.attributes, i, -1)) : null}
-                onDown={i < sc.attributes.length - 1 ? () => update((d) => move(d.scorecard.attributes, i, 1)) : null} />
+                onDown={i < attributes.length - 1 ? () => update((d) => move(d.scorecard.attributes, i, 1)) : null} />
             </div>
             {errs.map((m, k) => <FieldError key={k} msg={m} />)}
             <div className="form-grid cols-4">
@@ -114,7 +116,7 @@ export function ScorecardEditor({ sc, update, facts, err, errsUnder }: {
                 </tr>
               </thead>
               <tbody>
-                {a.bins.map((b, j) => (
+                {(a.bins ?? []).map((b, j) => (
                   <tr key={j}>
                     {a.type === 'range' ? (
                       <>
@@ -127,11 +129,11 @@ export function ScorecardEditor({ sc, update, facts, err, errsUnder }: {
                     ) : (
                       <td>
                         {options ? (
-                          <MultiCheck options={options} value={(b as CategoryBin).values.map(String)} onChange={(v) => editAttr(i, (x) => { (x.bins[j] as CategoryBin).values = v; })} labels={fact?.kind === 'employerTier'} />
+                          <MultiCheck options={options} value={((b as CategoryBin).values ?? []).map(String)} onChange={(v) => editAttr(i, (x) => { (x.bins[j] as CategoryBin).values = v; })} labels={fact?.kind === 'employerTier'} />
                         ) : fact?.kind === 'boolean' ? (
-                          <MultiCheck options={['true', 'false'] as const} value={(b as CategoryBin).values.map(String)} onChange={(v) => editAttr(i, (x) => { (x.bins[j] as CategoryBin).values = v.map((s) => s === 'true'); })} />
+                          <MultiCheck options={['true', 'false'] as const} value={((b as CategoryBin).values ?? []).map(String)} onChange={(v) => editAttr(i, (x) => { (x.bins[j] as CategoryBin).values = v.map((s) => s === 'true'); })} />
                         ) : (
-                          <input aria-label="Values, separated by commas" value={(b as CategoryBin).values.join(', ')} onChange={(e) => editAttr(i, (x) => { (x.bins[j] as CategoryBin).values = e.target.value.split(',').map((s) => s.trim()).filter(Boolean); })} />
+                          <input aria-label="Values, separated by commas" value={((b as CategoryBin).values ?? []).join(', ')} onChange={(e) => editAttr(i, (x) => { (x.bins[j] as CategoryBin).values = e.target.value.split(',').map((s) => s.trim()).filter(Boolean); })} />
                         )}
                         <FieldError msg={err(`${p}.bins.${j}.values`)} />
                       </td>

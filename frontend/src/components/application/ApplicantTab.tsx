@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { ReactNode, useState } from 'react';
 import { api } from '../../lib/api';
 import { date, label, mmk } from '../../lib/format';
 import type { Application } from '../../lib/types';
@@ -33,12 +33,20 @@ export function ApplicantTab({ app, editable, run }: { app: Application; editabl
     );
   }
 
+  // Time in the job as the officer gave it, and the dates only some employment types have.
+  const e = a.employment;
+  const jobRows: [ReactNode, ReactNode][] = [
+    e.joinDate ? ['Date joined current job', date(e.joinDate)] : ['Months with employer', e.employmentMonths],
+  ];
+  if (e.previousJobStart || e.previousJobEnd) jobRows.push(['Previous job', `${date(e.previousJobStart)} – ${date(e.previousJobEnd)}`]);
+  if (e.contractEndDate) jobRows.push(['Contract end date', date(e.contractEndDate)]);
+
   return (
     <div className="grid cols-2">
       <Card
         title="Customer"
         actions={editable && (
-          <button onClick={() => setEditing({ applicant: { ...a }, requestedLimit: app.requestedLimit, purpose: app.purpose ?? '' })}>
+          <button onClick={() => setEditing({ applicant: { ...a }, requestedLimit: app.requestedLimit, tenorMonths: app.tenorMonths ?? null, purpose: app.purpose ?? '' })}>
             Edit
           </button>
         )}
@@ -51,6 +59,7 @@ export function ApplicantTab({ app, editable, run }: { app: Application; editabl
             ['Date of birth', date(a.dateOfBirth)],
             ['Gender / marital status', `${a.gender ?? '—'} / ${label(a.maritalStatus)}`],
             ['Phone', a.phone],
+            ['Mobile registered in own name', a.mobileRegisteredOwnName ? 'Yes' : 'No'],
             ['Email', a.email || '—'],
             ['Address', [a.address?.line, a.address?.township, a.address?.region].filter(Boolean).join(', ') || '—'],
             ['Years at address', a.residenceYears],
@@ -64,11 +73,14 @@ export function ApplicantTab({ app, editable, run }: { app: Application; editabl
             ['Employer', a.employment.employerName || '—'],
             ['Employment type', label(a.employment.employmentType)],
             ['Position', a.employment.position || '—'],
-            ['Months with employer', a.employment.employmentMonths],
+            ...jobRows,
+            ['Payroll account number', a.payrollAccountNo ? <span className="mono">{a.payrollAccountNo}</span> : '—'],
+            ['HR confirmation letter date', date(a.hrLetterDate)],
             ['Declared monthly income', mmk(a.declaredMonthlyIncome)],
             ['Confirmed from documents', a.documentedMonthlyIncome ? mmk(a.documentedMonthlyIncome) : '—'],
             ['Payments to other lenders', mmk(a.declaredMonthlyObligations)],
             ['Requested limit', mmk(app.requestedLimit)],
+            ['Loan tenor', app.tenorMonths ? `${app.tenorMonths} months` : '—'],
             ['Purpose', app.purpose || '—'],
           ]}
         />

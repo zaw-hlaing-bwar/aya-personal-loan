@@ -1,23 +1,28 @@
-import type { FactDef, Operator, ProductParams, RuleCfg, Scalar } from '../../lib/configTypes';
+import type { FactDef, Operator as BaseOperator, ProductParams, RuleCfg, Scalar } from '../../lib/configTypes';
 import { KIND_VALUES, SEGMENTS } from '../../lib/configTypes';
 import { label as nice } from '../../lib/format';
 import { ErrFn, FieldError, MultiCheck, NumInput, RowButtons, move } from './fields';
 
 export type Update = (fn: (d: ProductParams) => void) => void;
 
+/** The backend also has `between` ([min, max], both included), used by the eligibility rules. */
+type Operator = BaseOperator | 'between';
+type Cond = { fact: string; operator: string; value: Scalar | Scalar[] };
+
 const OP_LABEL: Record<Operator, string> = {
-  eq: 'is', neq: 'is not', gt: '>', gte: '≥', lt: '<', lte: '≤', in: 'is one of', notIn: 'is not one of',
+  eq: 'is', neq: 'is not', gt: '>', gte: '≥', lt: '<', lte: '≤', in: 'is one of', notIn: 'is not one of', between: 'is between',
 };
 const isList = (op: Operator) => op === 'in' || op === 'notIn';
 
 function opsFor(f: FactDef | undefined): Operator[] {
-  if (!f || f.kind === 'number') return ['gte', 'gt', 'lte', 'lt', 'eq', 'neq'];
+  if (!f || f.kind === 'number') return ['gte', 'gt', 'lte', 'lt', 'eq', 'neq', 'between'];
   if (f.kind === 'boolean') return ['eq', 'neq'];
   return ['eq', 'neq', 'in', 'notIn'];
 }
 
 function defaultValue(f: FactDef | undefined, op: Operator): Scalar | Scalar[] {
   if (isList(op)) return [];
+  if (op === 'between') return [0, 0];
   if (!f || f.kind === 'number') return 0;
   if (f.kind === 'boolean') return false;
   return KIND_VALUES[f.kind]?.[0] ?? '';
@@ -66,6 +71,17 @@ export function ValueInput({ fact, op, value, onChange, invalid }: {
   invalid?: boolean;
 }) {
   const options = fact ? KIND_VALUES[fact.kind] : undefined;
+  if (op === 'between') {
+    const pair = Array.isArray(value) ? value : [value, value];
+    const at = (k: number) => (typeof pair[k] === 'number' ? (pair[k] as number) : null);
+    return (
+      <>
+        <NumInput value={at(0)} onChange={(n) => onChange([n ?? 0, at(1) ?? 0])} group invalid={invalid} width={100} ariaLabel="From" />
+        <span className="small muted">and</span>
+        <NumInput value={at(1)} onChange={(n) => onChange([at(0) ?? 0, n ?? 0])} group invalid={invalid} width={100} ariaLabel="To" />
+      </>
+    );
+  }
   if (isList(op)) {
     const list = Array.isArray(value) ? value : [value];
     if (options) return <MultiCheck options={options} value={list.map(String)} onChange={onChange} ariaLabel="Values" labels={fact?.kind === 'employerTier'} />;
@@ -119,7 +135,11 @@ export function RulesEditor({ rules, prefix, update, facts, err, errsUnder, seve
   allowReview: boolean;
 }) {
   const factBy = new Map(facts.map((f) => [f.key, f]));
-  const list = (d: ProductParams) => (prefix === 'rules' ? d.rules : d.review.rules);
+  const list = (d: ProductParams): RuleCfg[] => (prefix === 'rules' ? d.rules : d.review?.rules) ?? [];
+  const condText = (c: Cond) => {
+    const v = Array.isArray(c.value) ? (c.operator === 'between' ? c.value.join(' and ') : c.value.map((x) => nice(String(x))).join(', ')) : typeof c.value === 'boolean' ? (c.value ? 'Yes' : 'No') : String(c.value);
+    return `${factBy.get(c.fact)?.label ?? c.fact} ${OP_LABEL[c.operator as Operator] ?? c.operator} ${v}`;
+  };
   const edit = (i: number, fn: (r: RuleCfg) => void) => update((d) => fn(list(d)[i]));
 
   return (
@@ -137,9 +157,11 @@ export function RulesEditor({ rules, prefix, update, facts, err, errsUnder, seve
           </tr>
         </thead>
         <tbody>
-          {rules.map((r, i) => {
+          {(rules ?? []).map((r, i) => {
             const p = `${prefix}.${i}`;
             const fact = factBy.get(r.fact);
+            const op = r.operator as Operator;
+            const when = (r as RuleCfg & { when?: Cond[] }).when ?? [];
             const rowErrs = errsUnder(p);
             return (
               <tr key={i} className={r.enabled ? undefined : 'off'}>
@@ -162,24 +184,28 @@ export function RulesEditor({ rules, prefix, update, facts, err, errsUnder, seve
                       onChange={(key) => edit(i, (x) => {
                         const f = factBy.get(key);
                         x.fact = key;
-                        if (!opsFor(f).includes(x.operator)) x.operator = opsFor(f)[0];
+                        if (!opsFor(f).includes(x.operator)) x.operator = opsFor(f)[0] as BaseOperator;
                         x.value = defaultValue(f, x.operator);
                       })}
                     />
                     <select
                       aria-label="Comparison"
-                      value={r.operator}
+                      value={op}
                       className={err(`${p}.operator`) ? 'invalid' : undefined}
                       onChange={(e) => edit(i, (x) => {
-                        const op = e.target.value as Operator;
-                        if (isList(op) !== isList(x.operator)) x.value = isList(op) ? (Array.isArray(x.value) ? x.value : [x.value]) : (Array.isArray(x.value) ? x.value[0] ?? defaultValue(fact, op) : x.value);
-                        x.operator = op;
+                        const next = e.target.value as Operator;
+                        const prev = x.operator as Operator;
+                        if (next === 'between' || prev === 'between') { if (next !== prev) x.value = defaultValue(fact, next); }
+                        else if (isList(next) !== isList(prev)) x.value = isList(next) ? (Array.isArray(x.value) ? x.value : [x.value]) : (Array.isArray(x.value) ? x.value[0] ?? defaultValue(fact, next) : x.value);
+                        x.operator = next as BaseOperator;
                       })}
                     >
+                      {!opsFor(fact).includes(op) && <option value={op}>{OP_LABEL[op] ?? op}</option>}
                       {opsFor(fact).map((o) => <option key={o} value={o}>{OP_LABEL[o]}</option>)}
                     </select>
-                    <ValueInput fact={fact} op={r.operator} value={r.value} invalid={!!err(`${p}.value`)} onChange={(v) => edit(i, (x) => { x.value = v; })} />
+                    <ValueInput fact={fact} op={op} value={r.value} invalid={!!err(`${p}.value`)} onChange={(v) => edit(i, (x) => { x.value = v; })} />
                   </div>
+                  {when.length > 0 && <div className="small muted">Only checked when: {when.map(condText).join('; ')}</div>}
                   {fact?.note && <div className="small muted">{fact.note}</div>}
                 </td>
                 <td>
@@ -199,7 +225,7 @@ export function RulesEditor({ rules, prefix, update, facts, err, errsUnder, seve
                 <td>
                   <RowButtons what={`rule ${r.code}`} onRemove={() => update((d) => { list(d).splice(i, 1); })}
                     onUp={i > 0 ? () => update((d) => move(list(d), i, -1)) : null}
-                    onDown={i < rules.length - 1 ? () => update((d) => move(list(d), i, 1)) : null} />
+                    onDown={i < (rules ?? []).length - 1 ? () => update((d) => move(list(d), i, 1)) : null} />
                 </td>
               </tr>
             );

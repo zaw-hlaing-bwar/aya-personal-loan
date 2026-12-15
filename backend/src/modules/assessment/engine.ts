@@ -73,6 +73,8 @@ export interface AssessmentInput {
   guarantors: GuarantorCheck[];
   /** Data for the AYAPay eligibility rules E01–E14. */
   eligibility: EligibilityInput;
+  /** Facts the data source cannot supply (fact → reason): their rules are left for staff to confirm. */
+  staffConfirm?: Record<string, string>;
 }
 
 export interface ScoreLine {
@@ -316,7 +318,7 @@ export function runAssessment(input: AssessmentInput, p: ProductParams): Assessm
   const income = assessIncome(segment, input, p);
   const facts = buildFacts(segment, income, input, p);
 
-  const ruleResults = p.rules.filter((r) => r.enabled).map((r) => evaluateRule(r, facts, segment));
+  const ruleResults = p.rules.filter((r) => r.enabled).map((r) => evaluateRule(r, facts, segment, { staffConfirm: input.staffConfirm }));
   const knockouts = ruleResults.filter((r) => !r.passed && r.severity === 'KNOCKOUT');
   const refers = ruleResults.filter((r) => !r.passed && r.severity === 'REFER');
 

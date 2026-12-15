@@ -12,7 +12,9 @@ export function ApprovalEditor({ approval, update, err, errsUnder, roles }: {
   roles: string[];
 }) {
   const roleOptions = roles.length ? roles : [...APPROVER_ROLES];
-  const tiers = approval.tiers;
+  // The approval chain is no longer part of the product settings; show nothing when it is absent.
+  if (!approval) return <div className="empty">The approval chain is not part of the product settings.</div>;
+  const tiers = approval.tiers ?? [];
   return (
     <>
       <Toggle checked={approval.approverCanReduceLimit} onChange={(v) => update((d) => { d.approval.approverCanReduceLimit = v; })}>
@@ -46,7 +48,7 @@ export function ApprovalEditor({ approval, update, err, errsUnder, roles }: {
             </div>
             {errsUnder(p).map((m, k) => <FieldError key={k} msg={m} />)}
             <ol className="step-list">
-              {t.steps.map((s, j) => (
+              {(t.steps ?? []).map((s, j) => (
                 <li key={j}>
                   <input aria-label="Step name" value={s.name} onChange={(e) => update((d) => { d.approval.tiers[i].steps[j].name = e.target.value; })} />
                   <select aria-label="Role" value={s.role} onChange={(e) => update((d) => { d.approval.tiers[i].steps[j].role = e.target.value; })}>
@@ -55,7 +57,7 @@ export function ApprovalEditor({ approval, update, err, errsUnder, roles }: {
                   </select>
                   <RowButtons what={`step ${s.name}`} onRemove={() => update((d) => { d.approval.tiers[i].steps.splice(j, 1); })}
                     onUp={j > 0 ? () => update((d) => move(d.approval.tiers[i].steps, j, -1)) : null}
-                    onDown={j < t.steps.length - 1 ? () => update((d) => move(d.approval.tiers[i].steps, j, 1)) : null} />
+                    onDown={j < (t.steps ?? []).length - 1 ? () => update((d) => move(d.approval.tiers[i].steps, j, 1)) : null} />
                 </li>
               ))}
             </ol>
@@ -81,7 +83,7 @@ export function DocumentsEditor({ documents, update, err }: { documents: Product
       <table className="edit-table">
         <thead><tr><th>For</th><th>Code</th><th>Name shown to staff</th><th>Required for</th><th /></tr></thead>
         <tbody>
-          {documents.map((d, i) => (
+          {(documents ?? []).map((d, i) => (
             <tr key={i}>
               <td>
                 <select aria-label="Document for" value={d.owner} onChange={(e) => update((x) => { x.documents[i].owner = e.target.value as 'APPLICANT' | 'GUARANTOR'; })}>
@@ -93,7 +95,7 @@ export function DocumentsEditor({ documents, update, err }: { documents: Product
                 <FieldError msg={err(`documents.${i}.type`)} />
               </td>
               <td><input aria-label="Document name" value={d.label} onChange={(e) => update((x) => { x.documents[i].label = e.target.value; })} style={{ width: '100%' }} /></td>
-              <td><MultiCheck options={SEGMENTS} value={d.requiredFor} ariaLabel="Required for" onChange={(v) => update((x) => { x.documents[i].requiredFor = v; })} /></td>
+              <td><MultiCheck options={SEGMENTS} value={d.requiredFor ?? []} ariaLabel="Required for" onChange={(v) => update((x) => { x.documents[i].requiredFor = v; })} /></td>
               <td><RowButtons what={`document ${d.label}`} onRemove={() => update((x) => { x.documents.splice(i, 1); })} /></td>
             </tr>
           ))}

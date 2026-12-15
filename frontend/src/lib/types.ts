@@ -136,6 +136,8 @@ export interface RuleResult {
   applicable: boolean;
   passed: boolean;
   note?: string;
+  /** The data source cannot supply this fact: staff must confirm the check. */
+  manual?: boolean;
   rejectCode?: string;
   messageEn?: string;
   messageMy?: string;
@@ -452,4 +454,68 @@ export interface PreAssessment {
   /** Policy rules left for the formal application (documents, guarantors). */
   deferredChecks: string[];
   applicationId?: string;
+}
+
+// ---------------------------------------------------------------- eligibility tests
+
+/** One run of the eligibility rules (E01–E14) over a set of test profiles. Test data only. */
+export interface EligibilityBatch {
+  _id: string;
+  batchNumber: string;
+  name: string;
+  source: 'IMPORT' | 'GENERATED' | 'RERUN';
+  fileName?: string;
+  configVersion: number;
+  createdBy: { name: string };
+  createdAt: string;
+  summary: {
+    rows: number;
+    eligible: number;
+    notEligible: number;
+    referred: number;
+    reducedOffers: number;
+    totalOffered: number;
+    /** Profiles rejected with each reject code. */
+    rejectCounts: Record<string, number>;
+    groups: Record<string, { total: number; eligible: number; matched: number }>;
+    /** How the results compare with what the profiles were built to show. */
+    expectation: { checked: number; matched: number; mismatched: number };
+    testCases: { testCase: string; customerId: string; note: string; expected: string; actual: string; match: boolean | null }[];
+  };
+  /** Data-quality report; only on the single-batch response. */
+  quality?: {
+    rows: number;
+    summary: string[];
+    structure: { code: string; message: string }[];
+    issues: { code: string; severity: 'ERROR' | 'WARNING' | 'INFO'; field: string; message: string; count: number; examples: string[] }[];
+    coverage: { rule: string; rejectCode: string | null; description: string; failing: number; failingAlone: number }[];
+    mix: { group: string; planned: number; actual: number }[];
+  };
+}
+
+/** The result for one profile of a batch. */
+export interface EligibilityRow {
+  _id: string;
+  seq: number;
+  rowNumber?: number;
+  customerId: string;
+  group?: string;
+  testCase?: string;
+  profile: Record<string, unknown>;
+  result: {
+    eligible: boolean;
+    referred: boolean;
+    segment: string;
+    rejectCodes: string[];
+    messages: { rejectCode: string; en: string; my: string }[];
+    failedRules: string[];
+    eligibleAmount: number;
+    offeredAmount: number;
+    reducedOffer: boolean;
+    bindingConstraint: string;
+  };
+  expected?: { result: string; rejectCodes: string[]; reducedOffer: boolean | null };
+  /** null = the profile carries no expected result. */
+  match: boolean | null;
+  mismatch?: string;
 }

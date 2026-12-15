@@ -54,6 +54,11 @@ export interface CbsAccountLookup {
 }
 
 export interface CoreBankingAdapter {
+  /**
+   * False when this source holds no loan book (AYAPay): loan checks then cannot be made from
+   * data and are left for staff to confirm. Absent = loan data is available.
+   */
+  readonly hasLoanData?: boolean;
   findCustomerByNrc(nrc: string): Promise<CbsCustomer | null>;
   /** Looks up an account by number (E05: payroll account exists and is active; E02: holder NRC). */
   findAccount(accountNo: string): Promise<CbsAccountLookup | null>;

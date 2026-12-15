@@ -140,7 +140,12 @@ function isTemplateRow(cells: Map<Key, unknown>): boolean {
 
 export async function readProfiles(buffer: Buffer | ArrayBuffer): Promise<ReadResult> {
   const wb = new ExcelJS.Workbook();
-  await wb.xlsx.load(buffer as ArrayBuffer);
+  try {
+    await wb.xlsx.load(buffer as ArrayBuffer);
+  } catch {
+    // The library's own message is about zip internals; say what the user can act on.
+    throw new Error('the file is not a valid Excel .xlsx workbook');
+  }
   const structure: StructureNote[] = [];
 
   // The sheet whose header row has customer_id.

@@ -21,6 +21,8 @@ export interface RuleResult {
   messageEn?: string;
   messageMy?: string;
   note?: string;
+  /** The data source cannot supply this fact: neither passed nor failed, staff must confirm it. */
+  manual?: boolean;
 }
 
 export interface EvaluateOptions {
@@ -30,6 +32,11 @@ export interface EvaluateOptions {
    * skip = the data is out of scope here, the rule is not applicable (eligibility screening).
    */
   unknownFacts?: 'fail' | 'skip';
+  /**
+   * Facts the data source cannot supply, with the reason to show. A rule on such a fact is not
+   * evaluated (it does not pass on a default value): it is marked for staff to confirm.
+   */
+  staffConfirm?: Record<string, string>;
 }
 
 export function compare(actual: FactValue, op: Rule['operator'], expected: Rule['value']): boolean {
@@ -81,6 +88,8 @@ export function evaluateRule(rule: RuleLike, facts: Facts, segment: Segment, opt
   if (rule.segments && rule.segments.length > 0 && !rule.segments.includes(segment)) {
     return { ...base, applicable: false, note: `Not applicable to ${segment}` };
   }
+  const manual = opts.staffConfirm?.[rule.fact];
+  if (manual) return { ...base, actual: null, applicable: false, manual: true, note: manual };
   const when = rule.when ?? [];
   const unknown = [rule.fact, ...when.map((c) => c.fact)].filter((f) => !(f in facts));
   if (unknown.length > 0) {
