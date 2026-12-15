@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { api } from '../lib/api';
 import { date, label, mmk } from '../lib/format';
 import { useT } from '../lib/i18n';
@@ -13,7 +13,10 @@ export function ApplicationsPage({ scope }: { scope: 'all' | 'queue' }) {
   const nav = useNavigate();
   const t = useT();
   const [status, setStatus] = useState('');
-  const [q, setQ] = useState('');
+  // The search text lives in the URL (?q=) so the top-bar search can open this page with it.
+  const [sp, setSp] = useSearchParams();
+  const q = sp.get('q') ?? '';
+  const setQ = (v: string) => setSp(v ? { q: v } : {}, { replace: true });
   const [mine, setMine] = useState(false);
   const [page, setPage] = useState(1);
 

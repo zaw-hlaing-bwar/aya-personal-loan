@@ -64,6 +64,44 @@ export function NumInput({
   );
 }
 
+/**
+ * A list typed as "a, b, c". Keeps what is typed while focused, so a comma or space
+ * is not removed before the next value is typed.
+ */
+export function ListInput({
+  value, onChange, numeric, invalid, placeholder, ariaLabel,
+}: {
+  value: readonly (string | number | boolean | null)[];
+  onChange: (v: (string | number)[]) => void;
+  numeric?: boolean;
+  invalid?: boolean;
+  placeholder?: string;
+  ariaLabel?: string;
+}) {
+  const shown = value.join(', ');
+  const [text, setText] = useState(shown);
+  const [focused, setFocused] = useState(false);
+  useEffect(() => {
+    if (!focused) setText(shown);
+  }, [shown, focused]);
+  return (
+    <input
+      aria-label={ariaLabel}
+      className={invalid ? 'invalid' : undefined}
+      placeholder={placeholder}
+      style={{ width: '100%' }}
+      value={text}
+      onFocus={() => setFocused(true)}
+      onBlur={() => setFocused(false)}
+      onChange={(e) => {
+        setText(e.target.value);
+        const parts = e.target.value.split(',').map((t) => t.trim()).filter(Boolean);
+        onChange(numeric ? parts.map(Number).filter((n) => !Number.isNaN(n)) : parts);
+      }}
+    />
+  );
+}
+
 export function Toggle({ checked, onChange, children }: { checked: boolean; onChange: (v: boolean) => void; children: ReactNode }) {
   return (
     <label className="field inline">

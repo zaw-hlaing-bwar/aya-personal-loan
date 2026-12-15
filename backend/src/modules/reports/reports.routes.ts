@@ -81,7 +81,11 @@ reportsRouter.get('/summary', async (req, res) => {
       autoDeclined: d.autoDeclined,
       approvalRatePct: d.approved + d.declined ? Math.round((d.approved / (d.approved + d.declined)) * 1000) / 10 : null,
       avgTurnaroundHours: d.avgTatHours === null ? null : Math.round(d.avgTatHours * 10) / 10,
-      topDeclineReasons: declineReasons.map((r) => ({ code: r._id, count: r.count })),
+      topDeclineReasons: declineReasons.map((r) => ({
+        code: r._id,
+        description: params.rules.find((rule) => rule.code === r._id)?.description,
+        count: r.count,
+      })),
     },
     limits: Object.fromEntries(limits.map((l) => [l._id, { count: l.count, total: l.total }])),
     activeLimitsByGrade: limitsByGrade.map((g) => ({ grade: g._id, count: g.count, total: g.total })),

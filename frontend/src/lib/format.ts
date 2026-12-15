@@ -13,3 +13,12 @@ export const fact = (v: unknown) => {
   if (Array.isArray(v)) return v.join(', ');
   return String(v);
 };
+/** Short "how long ago": 12 min, 5 h, 3 d. */
+export const ago = (d: string | Date | null | undefined) => {
+  if (!d) return '—';
+  const min = Math.max(0, Math.round((Date.now() - new Date(d).getTime()) / 60_000));
+  if (min < 60) return `${min} min`;
+  if (min < 48 * 60) return `${Math.round(min / 60)} h`;
+  return `${Math.round(min / 1440)} d`;
+};
+export const hoursSince = (d: string | Date | null | undefined) => (d ? (Date.now() - new Date(d).getTime()) / 3_600_000 : 0);

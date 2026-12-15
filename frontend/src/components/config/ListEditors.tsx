@@ -1,7 +1,7 @@
 import type { ProductParams } from '../../lib/configTypes';
 import { APPROVER_ROLES, SEGMENTS } from '../../lib/configTypes';
 import { label as nice, mmk } from '../../lib/format';
-import { ErrFn, FieldError, MultiCheck, NumInput, RowButtons, Toggle, move } from './fields';
+import { ErrFn, FieldError, ListInput, MultiCheck, NumInput, RowButtons, Toggle, move } from './fields';
 import type { Update } from './RulesEditor';
 
 export function ApprovalEditor({ approval, update, err, errsUnder, roles }: {
@@ -79,9 +79,9 @@ export function ApprovalEditor({ approval, update, err, errsUnder, roles }: {
 export function DocumentsEditor({ documents, update, err }: { documents: ProductParams['documents']; update: Update; err: ErrFn }) {
   return (
     <>
-      <p className="small muted">A document is required for the segments ticked. Untick every segment to keep it optional.</p>
+      <p className="small muted">A document is required for the segments ticked. Untick every segment to keep it optional. "Other names" are what the document is called in imported eligibility data.</p>
       <table className="edit-table">
-        <thead><tr><th>For</th><th>Code</th><th>Name shown to staff</th><th>Required for</th><th /></tr></thead>
+        <thead><tr><th style={{ width: 150 }}>For</th><th style={{ width: 190 }}>Code</th><th>Name shown to staff</th><th style={{ width: 190 }}>Other names in imported data</th><th style={{ width: 230 }}>Required for</th><th style={{ width: 80 }} /></tr></thead>
         <tbody>
           {(documents ?? []).map((d, i) => (
             <tr key={i}>
@@ -91,10 +91,14 @@ export function DocumentsEditor({ documents, update, err }: { documents: Product
                 </select>
               </td>
               <td>
-                <input aria-label="Document code" className={err(`documents.${i}.type`) ? 'mono invalid' : 'mono'} value={d.type} onChange={(e) => update((x) => { x.documents[i].type = e.target.value.toUpperCase().replace(/[^A-Z0-9_]/g, '_'); })} />
+                <input aria-label="Document code" className={err(`documents.${i}.type`) ? 'mono invalid' : 'mono'} style={{ width: '100%' }} value={d.type} onChange={(e) => update((x) => { x.documents[i].type = e.target.value.toUpperCase().replace(/[^A-Z0-9_]/g, '_'); })} />
                 <FieldError msg={err(`documents.${i}.type`)} />
               </td>
               <td><input aria-label="Document name" value={d.label} onChange={(e) => update((x) => { x.documents[i].label = e.target.value; })} style={{ width: '100%' }} /></td>
+              <td>
+                <ListInput ariaLabel="Other names, separated by commas" placeholder="e.g. nrc, nrc_copy" value={d.aliases ?? []}
+                  onChange={(a) => update((x) => { if (a.length) x.documents[i].aliases = a.map(String); else delete x.documents[i].aliases; })} />
+              </td>
               <td><MultiCheck options={SEGMENTS} value={d.requiredFor ?? []} ariaLabel="Required for" onChange={(v) => update((x) => { x.documents[i].requiredFor = v; })} /></td>
               <td><RowButtons what={`document ${d.label}`} onRemove={() => update((x) => { x.documents.splice(i, 1); })} /></td>
             </tr>

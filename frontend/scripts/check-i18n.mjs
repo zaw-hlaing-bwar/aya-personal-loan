@@ -21,7 +21,7 @@ const missing = new Map();
 for (const f of files) {
   const s = readFileSync(f, 'utf8');
   const used = [...s.matchAll(/\bt\('((?:[^'\\]|\\.)*)'/g)].map((m) => m[1]);
-  if (f.endsWith('Layout.tsx')) used.push(...[...s.matchAll(/link\('[^']*', '([^']*)'\)/g)].map((m) => m[1]));
+  if (f.endsWith('Layout.tsx')) used.push(...[...s.matchAll(/\btext: '([^']*)'/g)].map((m) => m[1]));
   for (const k of used) if (!keys.has(k)) missing.set(k, f.replace(root, ''));
 }
 if (missing.size) {

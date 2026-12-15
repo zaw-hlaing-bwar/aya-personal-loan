@@ -1,4 +1,4 @@
-import { ReactNode } from 'react';
+import { ReactNode, useEffect } from 'react';
 import { label } from '../lib/format';
 import { useT } from '../lib/i18n';
 
@@ -40,9 +40,14 @@ export function Card({ title, actions, children }: { title?: ReactNode; actions?
 }
 
 export function Modal({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [onClose]);
   return (
     <div className="modal-back" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="modal" role="dialog" aria-label={title}>
+      <div className="modal" role="dialog" aria-modal="true" aria-label={title}>
         <div className="page-head">
           <h2 style={{ margin: 0 }}>{title}</h2>
           <button className="link" onClick={onClose} aria-label="Close">✕</button>

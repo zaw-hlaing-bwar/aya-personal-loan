@@ -1,8 +1,9 @@
 import { useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
+import { RotateCw } from 'lucide-react';
 import { api, errorText } from '../lib/api';
 import { useAuth } from '../lib/auth';
-import { date, label, mmk } from '../lib/format';
+import { date, mmk } from '../lib/format';
 import { useT } from '../lib/i18n';
 import { useAsync } from '../lib/useAsync';
 import { Alert, Badge, Grade, Loading } from '../components/ui';
@@ -12,6 +13,7 @@ import { GuarantorsTab } from '../components/application/GuarantorsTab';
 import { DocumentsTab } from '../components/application/DocumentsTab';
 import { AssessmentTab } from '../components/application/AssessmentTab';
 import { ApprovalTab } from '../components/application/ApprovalTab';
+import { DecisionBar } from '../components/application/DecisionBar';
 import { OfferPanel } from '../components/application/OfferPanel';
 import { TimelineTab } from '../components/application/TimelineTab';
 
@@ -23,7 +25,7 @@ export function ApplicationDetailPage() {
   const { hasRole } = useAuth();
   const t = useT();
   const { data: app, setData, error, loading, reload } = useAsync(() => api.get<Application>(`/applications/${id}`), [id]);
-  const [tab, setTab] = useState<Tab>('Applicant');
+  const [picked, setTab] = useState<Tab | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -55,16 +57,14 @@ export function ApplicationDetailPage() {
     run(() => api.post<Application>(`/applications/${app._id}/submit`), t('Submitted. The assessment has run; see the Assessment and Approval tabs.')).then(
       (ok) => ok && setTab('Assessment'),
     );
-  const withdraw = () => {
-    const comment = window.prompt(t('Reason for withdrawing this application?'));
-    if (comment) void run(() => api.post<Application>(`/applications/${app._id}/withdraw`, { comment }), t('Application withdrawn.'));
-  };
 
   const a = app.assessment;
-  const step = app.approval?.steps?.[app.approval.currentStep ?? 0];
+  // An approver opens the case to read the assessment; everyone else starts with the applicant.
+  const tab = picked ?? (app.permissions.canAct ? 'Assessment' : 'Applicant');
 
   return (
-    <>
+    <div className="detail-page">
+      <div className="detail-body">
       <div className="page-head">
         <div>
           <div className="small muted"><Link to="/applications">{t('Applications')}</Link> /</div>
@@ -79,16 +79,9 @@ export function ApplicationDetailPage() {
             <span className="muted small">· {t('created {date}', { date: date(app.createdAt) })}</span>
           </div>
         </div>
-        <div className="actions">
-          {editable && (
-            <button className="primary" onClick={submit} disabled={busy}>
-              {app.status === 'RETURNED' ? t('Resubmit') : t('Submit for assessment')}
-            </button>
-          )}
-          {app.permissions.isMaker && ['DRAFT', 'RETURNED', 'PENDING_APPROVAL'].includes(app.status) && (
-            <button className="danger" onClick={withdraw} disabled={busy}>{t('Withdraw')}</button>
-          )}
-        </div>
+        <button type="button" className="icon-btn" onClick={() => void reload()} aria-label={t('Refresh')} title={t('Refresh')}>
+          <RotateCw aria-hidden />
+        </button>
       </div>
 
       <Alert>{actionError}</Alert>
@@ -105,19 +98,11 @@ export function ApplicationDetailPage() {
           {app.finalDecision.reasons.join(' · ')}
         </Alert>
       )}
-      {app.status === 'PENDING_APPROVAL' && step && (
-        <Alert tone={app.permissions.canAct ? 'warn' : 'info'}>
-          {t('Waiting for')} <b>{t(step.name)}</b> ({t(label(step.role))}).{' '}
-          {app.permissions.canAct ? (
-            <button className="link" onClick={() => setTab('Approval')}>{t('Act on it now →')}</button>
-          ) : null}
-        </Alert>
-      )}
 
       {a && (
         <div className="grid cols-4" style={{ marginBottom: 16 }}>
           <div className="stat"><div className="k">{t('Segment')}</div><div className="v">{a.segment}</div></div>
-          <div className="stat"><div className="k">{t('Score / grade')}</div><div className="v">{a.score.total} <Grade g={a.score.grade} /></div></div>
+          <div className="stat"><div className="k">{t('Score / grade')}</div><div className="v pair">{a.score.total} <Grade g={a.score.grade} /></div></div>
           <div className="stat"><div className="k">{t('System recommendation')}</div><div className="v"><Badge value={a.recommendation} /></div></div>
           <div className="stat">
             <div className="k">{app.offer ? t('Offered limit') : t('Proposed limit')}</div>
@@ -135,9 +120,9 @@ export function ApplicationDetailPage() {
         {TABS.map((name) => (
           <button key={name} className={tab === name ? 'active' : ''} onClick={() => setTab(name)}>
             {t(name)}
-            {name === 'Guarantors' ? ` (${app.guarantors.length})` : ''}
-            {name === 'Documents' ? ` (${app.documents.length})` : ''}
-            {name === 'Approval' && app.permissions.canAct ? ' •' : ''}
+            {name === 'Guarantors' && <span className="count">{app.guarantors.length}</span>}
+            {name === 'Documents' && <span className="count">{app.documents.length}</span>}
+            {name === 'Approval' && app.permissions.canAct && <span className="count warn">!</span>}
           </button>
         ))}
       </div>
@@ -146,13 +131,12 @@ export function ApplicationDetailPage() {
       {tab === 'Guarantors' && <GuarantorsTab app={app} editable={editable} run={run} />}
       {tab === 'Documents' && <DocumentsTab app={app} editable={editable} run={run} />}
       {tab === 'Assessment' && <AssessmentTab app={app} />}
-      {tab === 'Approval' && <ApprovalTab app={app} busy={busy} run={run} />}
+      {tab === 'Approval' && <ApprovalTab app={app} />}
       {tab === 'Timeline' && <TimelineTab app={app} />}
 
-      <div className="small muted" style={{ marginTop: 12 }}>
-        <button className="link small" onClick={() => void reload()}>{t('Refresh')}</button>
       </div>
-    </>
+      <DecisionBar app={app} busy={busy} run={run} error={actionError} onSubmit={() => void submit()} onOpenDocuments={() => setTab('Documents')} />
+    </div>
   );
 }
 

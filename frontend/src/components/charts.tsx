@@ -1,13 +1,13 @@
 /**
- * Small SVG charts for the reports page. Light theme only (the app has no dark mode).
+ * Small SVG charts for the reports page. Grid, axis and label colours follow the theme (CSS variables).
  * Palette: validated reference categorical slots 1-2 (blue, orange); slot 2 sits below 3:1
  * contrast on white, so every chart here also has a table view and direct labels.
  */
 import { ReactNode, useEffect, useRef, useState } from 'react';
 
 export const SERIES = ['#257de0', '#f47230'] as const;
-const GRID = '#e6e9ee';
-const AXIS_TEXT = '#5f6b7a';
+const GRID = 'var(--border)';
+const AXIS_TEXT = 'var(--muted)';
 
 function useWidth<T extends HTMLElement>() {
   const ref = useRef<T>(null);
@@ -104,18 +104,18 @@ export function LineChart({ labels, series, format, height = 240, ariaLabel }: {
               <polyline fill="none" stroke={SERIES[si]} strokeWidth={2} strokeLinejoin="round" strokeLinecap="round"
                 points={s.values.map((v, i) => `${x(i)},${y(v)}`).join(' ')} />
             )}
-            {s.values.length === 1 && <circle cx={x(0)} cy={y(s.values[0])} r={4} fill={SERIES[si]} stroke="#fff" strokeWidth={2} />}
+            {s.values.length === 1 && <circle cx={x(0)} cy={y(s.values[0])} r={4} fill={SERIES[si]} stroke="var(--panel)" strokeWidth={2} />}
           </g>
         ))}
         {ends.map(({ i, y: ly }) => (
-          <text key={series[i].name} x={pad.l + iw + 8} y={ly} dy="0.32em" fontSize={11.5} fill="#1b2430">
+          <text key={series[i].name} x={pad.l + iw + 8} y={ly} dy="0.32em" fontSize={11.5} fill="var(--text)">
             <tspan fill={SERIES[i]}>● </tspan>{series[i].name}
           </text>
         ))}
         {hover !== null && (
           <g pointerEvents="none">
             <line x1={x(hover)} x2={x(hover)} y1={pad.t} y2={pad.t + ih} stroke="#9aa5b4" strokeWidth={1} />
-            {series.map((s, si) => <circle key={s.name} cx={x(hover)} cy={y(s.values[hover] ?? 0)} r={4} fill={SERIES[si]} stroke="#fff" strokeWidth={2} />)}
+            {series.map((s, si) => <circle key={s.name} cx={x(hover)} cy={y(s.values[hover] ?? 0)} r={4} fill={SERIES[si]} stroke="var(--panel)" strokeWidth={2} />)}
           </g>
         )}
         <rect x={pad.l} y={pad.t} width={iw} height={ih} fill="transparent" onPointerMove={onMove} onPointerLeave={() => setHover(null)} />

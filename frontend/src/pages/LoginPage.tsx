@@ -3,6 +3,7 @@ import { useAuth } from '../lib/auth';
 import { errorText } from '../lib/api';
 import { Alert } from '../components/ui';
 import { LangSwitch, useT } from '../lib/i18n';
+import logo from '../assets/aya-logo.png';
 
 export function LoginPage() {
   const { login } = useAuth();
@@ -28,7 +29,10 @@ export function LoginPage() {
   return (
     <div className="login-wrap">
       <form className="login" onSubmit={submit}>
-        <div style={{ float: 'right' }}><LangSwitch /></div>
+        <div className="login-brand">
+          <span className="brand-mark"><img src={logo} alt="AYA Bank" /></span>
+          <LangSwitch />
+        </div>
         <h1>{t('Personal Loan LOS')}</h1>
         <p className="muted" style={{ marginTop: 0 }}>{t('Sign in to continue')}</p>
         <Alert>{error}</Alert>

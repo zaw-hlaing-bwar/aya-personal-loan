@@ -4,10 +4,11 @@ import { useAuth } from '../lib/auth';
 import { dateTime, label } from '../lib/format';
 import { useAsync } from '../lib/useAsync';
 import { Alert, Badge, Card, KV, Loading, Modal } from '../components/ui';
-import type { ChangeRequest } from '../lib/types';
+import type { ChangeRequest, WorkflowDefinition } from '../lib/types';
 import { diff } from '../lib/diff';
 import { ChangeTable } from '../components/config/ChangeTable';
 import { ImpactPanel } from '../components/config/ImpactPanel';
+import { WorkflowView, useWorkflowCatalogue, workflowChanges, workflowFacts } from '../components/config/WorkflowView';
 
 export function ChangeRequestsPage() {
   const { user, hasRole } = useAuth();
@@ -36,9 +37,12 @@ export function ChangeRequestsPage() {
     }
   };
 
-  const after = open && (open.entityType === 'PRODUCT_CONFIG' ? (open.payload as { params: unknown }).params : open.action === 'UPDATE' ? { ...(open.before as object), ...(open.payload as object) } : open.payload);
-  const before = open && (open.entityType === 'PRODUCT_CONFIG' ? (open.before as { params: unknown })?.params : open.before);
-  const changes = open && open.before ? diff(before, after) : null;
+  const cat = useWorkflowCatalogue();
+  /** A workflow change carries the whole proposed chain. */
+  const chain = open?.entityType === 'WORKFLOW' ? (open.payload as { definition?: WorkflowDefinition }).definition : undefined;
+  const after = open && (open.entityType === 'PRODUCT_CONFIG' ? (open.payload as { params: unknown }).params : chain ? chain : open.action === 'UPDATE' ? { ...(open.before as object), ...(open.payload as object) } : open.payload);
+  const before = open && (open.entityType === 'PRODUCT_CONFIG' ? (open.before as { params: unknown })?.params : chain ? (open.before as { definition: unknown })?.definition : open.before);
+  const changes = open && open.before ? (chain && before ? workflowChanges(before as WorkflowDefinition, chain) : diff(before, after)) : null;
   const mine = open?.maker.userId === user?.id;
 
   return (
@@ -46,7 +50,7 @@ export function ChangeRequestsPage() {
       <div className="page-head">
         <div>
           <h1>Change requests</h1>
-          <div className="muted">Maker-checker queue for policy configuration, the employer master and the negative list.</div>
+          <div className="muted">Maker-checker queue for policy configuration, approval chains, the employer master and the negative list.</div>
         </div>
       </div>
       <Card>
@@ -79,8 +83,14 @@ export function ChangeRequestsPage() {
             ['Status', <Badge value={open.status} />],
             ['Maker', `${open.maker.name} · ${dateTime(open.createdAt)}`],
             ['Maker comment', open.makerComment || '—'],
-            ...(open.checker ? [['Checker', `${open.checker.name} · ${dateTime(open.decidedAt)}`] as [string, string], ['Checker comment', open.checkerComment || '—'] as [string, string]] : []),
+            ...(open.checker?.name ? [['Checker', `${open.checker.name} · ${dateTime(open.decidedAt)}`] as [string, string], ['Checker comment', open.checkerComment || '—'] as [string, string]] : []),
           ]} />
+          {chain && (
+            <>
+              <h3>The chain after this change</h3>
+              <WorkflowView definition={chain} facts={workflowFacts(cat.data, chain.key)} />
+            </>
+          )}
           <h3>{changes ? `What changes (${changes.length})` : 'Details'}</h3>
           {open.warnings && open.warnings.length > 0 && (
             <Alert tone="warn">
@@ -89,7 +99,7 @@ export function ChangeRequestsPage() {
             </Alert>
           )}
           {changes ? <ChangeTable changes={changes} /> : (
-            <pre className="mono" style={{ background: '#f6f8fa', padding: 10, borderRadius: 6, overflow: 'auto' }}>{JSON.stringify(open.payload, null, 2)}</pre>
+            <pre className="mono" style={{ background: 'var(--panel-2)', padding: 10, borderRadius: 6, overflow: 'auto' }}>{JSON.stringify(open.payload, null, 2)}</pre>
           )}
           {open.status === 'PENDING' && open.entityType === 'PRODUCT_CONFIG' && (
             <details className="impact-details">

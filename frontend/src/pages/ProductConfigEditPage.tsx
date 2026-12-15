@@ -32,9 +32,8 @@ const under = (path: string, prefix: string) =>
 const tabOf = (path: string) => TABS.find((t) => t.prefixes.some((p) => under(path, p)))?.id ?? 'general';
 const draftKey = (version: number) => `los.configDraft.v${version}`;
 
-/** Eligible-amount settings (rule E14) in the current backend schema; not yet in the shared frontend type. */
-type EligibilityCfg = { salaryMultiple?: number; maxInstalmentPctOfSalary?: number };
-const eligOf = (d: ProductParams) => (d as ProductParams & { eligibility?: EligibilityCfg }).eligibility;
+/** Eligible-amount settings (rule E14). Missing in versions saved before the eligibility engine. */
+const eligOf = (d: ProductParams) => d.eligibility;
 
 export function ProductConfigEditPage() {
   const { hasRole } = useAuth();
@@ -240,6 +239,25 @@ export function ProductConfigEditPage() {
                 </Field>
               </div>
               <p className="small muted">Eligible amount = the lower of the product maximum and salary × the salary multiple, reduced if needed so that all monthly instalments stay within the salary share.</p>
+              <h3>What the customer is told</h3>
+              <div className="form-grid cols-2">
+                <Field label="When eligible (English)" err={err('eligibility.eligibleMessageEn')} hint="{amount} is replaced by the eligible amount">
+                  <textarea value={eligOf(draft)?.eligibleMessageEn ?? ''} onChange={(e) => update((d) => { const x = eligOf(d); if (x) x.eligibleMessageEn = e.target.value; })} />
+                </Field>
+                <Field label="When eligible (Myanmar)" err={err('eligibility.eligibleMessageMy')} hint="{amount} is replaced by the eligible amount">
+                  <textarea lang="my" value={eligOf(draft)?.eligibleMessageMy ?? ''} onChange={(e) => update((d) => { const x = eligOf(d); if (x) x.eligibleMessageMy = e.target.value; })} />
+                </Field>
+                <Field label="When the amount is below the minimum limit (English)" err={err('eligibility.belowMinimumMessageEn')}>
+                  <textarea value={eligOf(draft)?.belowMinimumMessageEn ?? ''} onChange={(e) => update((d) => { const x = eligOf(d); if (x) x.belowMinimumMessageEn = e.target.value; })} />
+                </Field>
+                <Field label="When the amount is below the minimum limit (Myanmar)" err={err('eligibility.belowMinimumMessageMy')}>
+                  <textarea lang="my" value={eligOf(draft)?.belowMinimumMessageMy ?? ''} onChange={(e) => update((d) => { const x = eligOf(d); if (x) x.belowMinimumMessageMy = e.target.value; })} />
+                </Field>
+                <Field label="Reject code when below the minimum limit" err={err('eligibility.belowMinimumRejectCode')}>
+                  <input className={err('eligibility.belowMinimumRejectCode') ? 'invalid mono' : 'mono'} value={eligOf(draft)?.belowMinimumRejectCode ?? ''}
+                    onChange={(e) => update((d) => { const x = eligOf(d); if (x) x.belowMinimumRejectCode = e.target.value.toUpperCase().replace(/[^A-Z0-9_]/g, '_'); })} />
+                </Field>
+              </div>
             </Card>
           )}
           <div className="grid cols-2">
