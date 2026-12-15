@@ -181,3 +181,16 @@ ul.tight { margin: 4px 0 0; padding-left: 18px; }
 .impact-details summary { cursor: pointer; font-weight: 600; color: var(--primary); }
 .impact-details[open] summary { margin-bottom: 10px; }
 
+/* charts */
+.chart { position: relative; width: 100%; }
+.chart svg { display: block; overflow: visible; }
+.chart-legend { display: flex; gap: 16px; font-size: 12px; color: var(--text); margin-bottom: 6px; }
+.chart-legend i, .chart-tip i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; }
+.chart-tip { position: absolute; pointer-events: none; background: #fff; border: 1px solid var(--border); border-radius: 6px; padding: 8px 10px; box-shadow: 0 4px 14px rgba(16,35,63,.12); font-size: 12px; min-width: 150px; z-index: 5; }
+.chart-tip .tip-head { color: var(--muted); margin-bottom: 4px; }
+.chart-tip .tip-row span { color: var(--muted); }
+.chart rect[tabindex]:focus { outline: none; }
+.chart rect[tabindex]:focus-visible { outline: 2px solid #9cc0f5; }
+.cell-bar { display: block; height: 8px; background: #eef1f5; border-radius: 4px; overflow: hidden; margin-top: 5px; }
+.cell-bar > span { display: block; height: 100%; background: #257de0; border-radius: 4px; }
+

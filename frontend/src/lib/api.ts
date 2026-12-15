@@ -54,6 +54,24 @@ export async function openFile(url: string) {
   window.open(URL.createObjectURL(blob), '_blank', 'noopener');
 }
 
+/** Downloads an authenticated file (e.g. a CSV report) under the given name. */
+export async function downloadFile(url: string, filename: string) {
+  const res = await fetch(`/api${url}`, { headers: { Authorization: `Bearer ${tokenStore.get()}` } });
+  if (!res.ok) {
+    const data = await res.json().catch(() => null);
+    const e = data?.error ?? {};
+    throw new ApiError(res.status, e.code ?? 'ERROR', e.message ?? 'Download failed', e.details);
+  }
+  const href = URL.createObjectURL(await res.blob());
+  const a = document.createElement('a');
+  a.href = href;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(href), 10_000);
+}
+
 export function errorText(e: unknown): string {
   if (e instanceof ApiError) {
     const details = Array.isArray(e.details)

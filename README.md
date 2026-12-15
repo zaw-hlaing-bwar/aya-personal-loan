@@ -71,6 +71,7 @@ Use these NRCs on the *New application* screen (**Look up** prefills the form). 
    - This creates a renewal application with the applicant, guarantors and documents copied. The copied documents must be verified again.
    - It goes through the normal assessment and approval steps.
    - On acceptance the old limit becomes `RENEWED`, and the new limit carries over the amount already drawn.
+8. **Reports** (*Portfolio → Reports*): the live book by segment, grade, branch and employer tier; how much of each limit is used; applications and approval rate by month; decline reasons; review outcomes; a trend line from a daily snapshot; CSV downloads (audited). Branch staff see their own branch only.
 
 ## Configuration (maker-checker)
 
@@ -94,6 +95,7 @@ backend/src/
   modules/reviews/                  periodic review: pure decision engine + maker-checker service
   modules/changeRequests/           maker-checker for configuration and master data
   modules/config/                   product configuration schema (zod), defaults, data-field catalogue, proposal checks, impact preview
+  modules/reports/                  dashboard summary, portfolio reports, daily snapshots, CSV extracts
   models/                           Mongoose models
 frontend/src/
   pages/, components/application/   staff portal

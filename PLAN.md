@@ -190,7 +190,7 @@ Still open, not blocking: which sanctions/AML tool to integrate with (mocked for
 | 3. Step-by-step approval with maker-checker | Done |
 | 4. Offer → limit saved in the database | Done |
 | 5. Configuration with maker-checker and versioning | Done: form-based settings editor (all sections, rule builder on a catalogue of data fields, live server checks with errors and warnings, draft kept in the browser, before/after view for the checker, **impact preview** that replays recent applications through current vs proposed settings for maker and checker); JSON editing kept as a fallback |
-| 6. Lifecycle & MIS | Done: expiry job, freeze/unfreeze/cancel, **periodic review** (auto-freeze, maker-checker decisions), **renewal**, dashboard lifecycle figures. Not yet: performance data mart |
+| 6. Lifecycle & MIS | Done: expiry job, freeze/unfreeze/cancel, **periodic review** (auto-freeze, maker-checker decisions), **renewal**, dashboard lifecycle figures, **portfolio reports** (live book by segment/grade/branch/employer tier, utilisation bands, application flow and approval rate by month, decline reasons, review outcomes, daily snapshots for trends, audited CSV extracts scoped by branch). Not yet: repayment performance (arrears/vintage), which needs servicing data |
 | 7. Real integrations & UAT | Not started (core banking, AML screening, SSO, object storage) |
 
 Also not yet done: Myanmar-language UI (i18n), Myanmar-script NRC input, customer mobile channel.

@@ -26,6 +26,7 @@ export function Layout() {
         <div className="section">Portfolio</div>
         {link('/limits', 'Credit limits')}
         {hasRole('CREDIT_ANALYST', 'CREDIT_MANAGER', 'CREDIT_HEAD', 'CREDIT_COMMITTEE', 'RISK_ADMIN', 'ADMIN') && link('/reviews', 'Limit reviews')}
+        {link('/reports', 'Reports')}
         {hasRole('RISK_ADMIN', 'CREDIT_HEAD', 'ADMIN', 'CREDIT_MANAGER', 'CREDIT_ANALYST') && (
           <>
             <div className="section">Configuration</div>

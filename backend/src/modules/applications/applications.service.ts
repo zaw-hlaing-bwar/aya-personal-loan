@@ -86,9 +86,14 @@ export const guarantorSchema = z.object({
 /** Credit-side roles see every application; branch-only users see their branch. */
 const CENTRAL_ROLES: Role[] = ['ADMIN', 'CREDIT_ANALYST', 'CREDIT_MANAGER', 'CREDIT_HEAD', 'CREDIT_COMMITTEE', 'RISK_ADMIN'];
 
+/** The branch a user is limited to, or null for head-office roles that see every branch. */
+export function branchScope(actor: Actor): string | null {
+  return hasRole(actor, ...CENTRAL_ROLES) ? null : actor.branchCode ?? '__none__';
+}
+
 export function visibilityFilter(actor: Actor): Record<string, unknown> {
-  if (hasRole(actor, ...CENTRAL_ROLES)) return {};
-  return { 'maker.branchCode': actor.branchCode ?? '__none__' };
+  const branch = branchScope(actor);
+  return branch === null ? {} : { 'maker.branchCode': branch };
 }
 
 export async function loadApplication(actor: Actor, id: string): Promise<ApplicationDocument> {
