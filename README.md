@@ -29,8 +29,8 @@ Configuration lives in `backend/.env` (copy `backend/.env.example`).
 |---|---|---|
 | `officer1`, `officer2` | Branch officer | Creates applications, uploads documents, submits, records customer acceptance (maker) |
 | `bm1` | Branch manager | Approval step 1, verifies documents |
-| `analyst1` | Credit analyst | Approval step 2, verifies documents |
-| `cm1` | Credit manager | Approval step 3; freezes or cancels limits |
+| `analyst1` | Credit analyst | Approval step 2, verifies documents, proposes limit review decisions |
+| `cm1` | Credit manager | Approval step 3; approves review decisions; freezes or cancels limits |
 | `head1` | Head of credit | Approval step 4 (above 5M); checker for configuration changes |
 | `committee1` | Credit committee | Final step above 15M |
 | `risk1`, `risk2` | Risk admin | Propose configuration, employer and negative-list changes; check each other's |
@@ -62,6 +62,14 @@ Use these NRCs on the *New application* screen (**Look up** prefills the form). 
    - Approvers may lower the limit, never raise it.
 4. **Offer**: after final approval an offer is issued. The officer records the customer's acceptance.
 5. **Credit limit**: on acceptance the limit is saved in the database (`creditlimits`) as `ACTIVE`, valid for 12 months. Credit managers can freeze or cancel it. An hourly job expires offers and limits.
+6. **Periodic review** (every 30 days, run by an hourly job; credit staff can also run one on demand under *Limit reviews*):
+   - The review takes fresh core banking data, re-screens the customer and guarantors, and recalculates grade and limit.
+   - Severe findings (negative list, 30+ days overdue, salary stopped) **freeze the limit automatically**.
+   - Anything else to act on (decrease, increase, unfreeze, freeze, cancel) is **proposed by a credit analyst and approved by a different credit manager or head of credit**. An increase needs the final approver of the new amount's tier.
+7. **Renewal** (opens 60 days before expiry): a branch officer clicks *Start renewal* on the limit.
+   - This creates a renewal application with the applicant, guarantors and documents copied. The copied documents must be verified again.
+   - It goes through the normal assessment and approval steps.
+   - On acceptance the old limit becomes `RENEWED`, and the new limit carries over the amount already drawn.
 
 ## Configuration (maker-checker)
 
@@ -79,7 +87,8 @@ backend/src/
   modules/screening/                negative list + MOCK sanctions screening
   modules/applications/             intake, guarantors, documents, submission
   modules/approvals/                step-by-step approval chain (maker-checker)
-  modules/creditLimits/             offer acceptance, limit save, freeze/cancel, expiry job
+  modules/creditLimits/             offer acceptance, limit save, freeze/cancel, expiry job, renewal
+  modules/reviews/                  periodic review: pure decision engine + maker-checker service
   modules/changeRequests/           maker-checker for configuration and master data
   modules/config/                   product configuration schema (zod) and defaults
   models/                           Mongoose models

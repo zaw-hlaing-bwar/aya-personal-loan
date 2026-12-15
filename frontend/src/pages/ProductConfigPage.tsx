@@ -111,6 +111,45 @@ export function ProductConfigPage() {
         </Card>
       </div>
 
+      <div className="grid cols-2">
+        <Card title="Periodic review">
+          <KV rows={[
+            ['Enabled', p.review.enabled ? 'Yes' : 'No'],
+            ['Frequency', `Every ${p.review.frequencyDays} days`],
+            ['Auto-freeze on FREEZE rules', p.review.autoFreeze ? 'Yes' : 'No'],
+            ['Decrease when capacity falls by', `more than ${p.review.decreaseTolerancePct}%`],
+            ['Increase when capacity rises by', `at least ${p.review.increaseThresholdPct}% (max +${p.review.maxIncreasePct}% at a time)`],
+            ['Increase eligibility', `grades ${p.review.increaseEligibleGrades.join(', ')}, after ${p.review.minMonthsBeforeIncrease} months`],
+          ]} />
+        </Card>
+        <Card title="Renewal">
+          <KV rows={[
+            ['Renewal window', `${p.renewal.windowDays} days before expiry`],
+            ['Copy documents', p.renewal.copyDocuments ? 'Yes (verified again)' : 'No'],
+            ['Approval', 'Same assessment and approval chain as a new application'],
+          ]} />
+        </Card>
+      </div>
+
+      <Card title={`Review rules (${p.review.rules.length})`}>
+        <table>
+          <thead><tr><th>Code</th><th>Description</th><th>Check</th><th>Type</th><th>Segments</th><th>Enabled</th></tr></thead>
+          <tbody>
+            {p.review.rules.map((r: { code: string; description: string; fact: string; operator: string; value: unknown; severity: string; segments?: string[]; enabled: boolean }) => (
+              <tr key={r.code}>
+                <td className="mono small">{r.code}</td>
+                <td>{r.description}</td>
+                <td className="mono small">{r.fact} {r.operator} {JSON.stringify(r.value)}</td>
+                <td><Badge value={r.severity} tone={r.severity === 'FREEZE' ? 'bad' : 'warn'} /></td>
+                <td className="small">{r.segments?.join(', ') || 'All'}</td>
+                <td>{r.enabled ? 'Yes' : 'No'}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        <p className="small muted">FREEZE rules freeze the limit at once (when auto-freeze is on); REVIEW rules send the review to a credit analyst. Segments refer to the segment at approval.</p>
+      </Card>
+
       <Card title="Approval chain (step by step, by limit amount)">
         <table>
           <thead><tr><th>Tier</th><th>Up to</th><th>Steps (in order)</th></tr></thead>

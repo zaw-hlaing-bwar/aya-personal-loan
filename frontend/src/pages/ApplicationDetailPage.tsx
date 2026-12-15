@@ -71,6 +71,7 @@ export function ApplicationDetailPage() {
           </h1>
           <div className="actions">
             <Badge value={app.status} />
+            {app.type === 'RENEWAL' && <Badge value="RENEWAL" tone="info" />}
             <span className="muted small mono">{app.applicant.nrc}</span>
             <span className="muted small">· maker {app.maker.name} ({app.maker.branchCode})</span>
             <span className="muted small">· created {date(app.createdAt)}</span>

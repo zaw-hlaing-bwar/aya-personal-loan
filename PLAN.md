@@ -107,9 +107,14 @@ Every state change is stored with who made it, when and why. Nothing is overwrit
 - The LOS keeps the record of the approved limit. The LMS/core keeps utilisation.
 
 ### M10. Limit lifecycle
-- Expiry and renewal workflow.
-- Periodic behavioural review (for example monthly), which can raise, lower or freeze the limit when salary stops, DPD appears, and so on.
-- Manual freeze or cancel, with a reason.
+- **Periodic review.** Each active or frozen limit is reviewed every N days (configurable), or on demand by credit staff. The review:
+  - pulls fresh core banking data and re-screens the customer and guarantors
+  - re-runs the scorecard and limit calculation using the original application data
+  - evaluates the configurable **review rules**. `FREEZE` rules freeze the limit automatically (configurable), and `REVIEW` rules need a human decision.
+  - recommends one of: no change, decrease, increase, freeze, unfreeze or cancel. An increase needs a good grade, a minimum time on book and a capped size; all of these are configurable.
+- **Review decisions use maker-checker.** A credit analyst proposes the action, and a different credit manager or head of credit approves it. An increase must be approved by someone holding the final approval role for the new amount's tier. Reviews that need no decision close automatically.
+- **Renewal.** It opens a configurable number of days before expiry. A branch officer starts a renewal application, pre-filled from the original, with guarantors and documents copied; the documents must be verified again. It goes through the full assessment and step-by-step approval. On acceptance the old limit becomes `RENEWED`, and a new limit replaces it with the drawn amount carried over.
+- **Expiry job:** expires offers and limits and closes reviews of limits that are no longer live.
 
 ### M11. Admin and configuration
 - Products, segments, document checklists, the employer master, rule sets, scorecards, the decision matrix, the authority matrix, pricing grids, users, roles and branches.
@@ -185,7 +190,7 @@ Still open, not blocking: which sanctions/AML tool to integrate with (mocked for
 | 3. Step-by-step approval with maker-checker | Done |
 | 4. Offer → limit saved in the database | Done |
 | 5. Configuration with maker-checker and versioning | Done (edited as JSON with server-side validation; form-based editors later) |
-| 6. Lifecycle & MIS | Partly done: expiry job, freeze/unfreeze/cancel, dashboard summary. Not yet: renewal, periodic behavioural review, performance data mart |
+| 6. Lifecycle & MIS | Done: expiry job, freeze/unfreeze/cancel, **periodic review** (auto-freeze, maker-checker decisions), **renewal**, dashboard lifecycle figures. Not yet: performance data mart |
 | 7. Real integrations & UAT | Not started (core banking, AML screening, SSO, object storage) |
 
 Also not yet done: Myanmar-language UI (i18n), Myanmar-script NRC input, customer mobile channel.

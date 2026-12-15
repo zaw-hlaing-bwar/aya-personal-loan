@@ -67,10 +67,13 @@ export interface AssessmentInput {
   guarantors: GuarantorCheck[];
 }
 
+/** Policy rules (KNOCKOUT/REFER) and review rules (FREEZE/REVIEW) share this shape. */
+export type RuleLike = Omit<Rule, 'severity'> & { severity: string };
+
 export interface RuleResult {
   code: string;
   description: string;
-  severity: Rule['severity'];
+  severity: string;
   fact: string;
   operator: Rule['operator'];
   expected: Rule['value'];
@@ -221,7 +224,7 @@ export function buildFacts(
 
 // ---------------------------------------------------------------- rules
 
-export function evaluateRule(rule: Rule, facts: Facts, segment: Segment): RuleResult {
+export function evaluateRule(rule: RuleLike, facts: Facts, segment: Segment): RuleResult {
   const base = {
     code: rule.code,
     description: rule.description,

@@ -118,6 +118,9 @@ const applicationSchema = new Schema(
   {
     applicationNumber: { type: String, required: true, unique: true },
     productCode: { type: String, default: 'PL' },
+    /** NEW = first limit; RENEWAL = replaces an expiring limit. */
+    type: { type: String, enum: ['NEW', 'RENEWAL'], default: 'NEW' },
+    renewalOfLimitId: { type: Schema.Types.ObjectId, ref: 'CreditLimit', index: true },
     status: { type: String, enum: APPLICATION_STATUSES, default: 'DRAFT', index: true },
     maker: { userId: { type: String, index: true }, name: String, branchCode: String },
 

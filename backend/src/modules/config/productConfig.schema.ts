@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { ROLES } from '../../common/roles.js';
+import { defaultRenewalParams, defaultReviewParams } from './lifecycleDefaults.js';
 
 export const SEGMENTS = ['PAYROLL', 'ETB', 'NTB'] as const;
 export type Segment = (typeof SEGMENTS)[number];
@@ -32,6 +33,27 @@ export const ruleSchema = z.object({
   enabled: z.boolean().default(true),
 });
 export type Rule = z.infer<typeof ruleSchema>;
+
+/** Review rules share the rule shape; FREEZE failures may freeze the limit automatically. */
+export const reviewRuleSchema = ruleSchema.extend({ severity: z.enum(['FREEZE', 'REVIEW']) });
+export type ReviewRule = z.infer<typeof reviewRuleSchema>;
+
+export const reviewParamsSchema = z.object({
+  enabled: z.boolean(),
+  frequencyDays: z.number().int().min(1),
+  autoFreeze: z.boolean(),
+  decreaseTolerancePct: z.number().min(0).max(100),
+  increaseThresholdPct: z.number().min(0),
+  maxIncreasePct: z.number().min(0),
+  minMonthsBeforeIncrease: z.number().int().min(0),
+  increaseEligibleGrades: z.array(z.enum(GRADES)),
+  rules: z.array(reviewRuleSchema),
+});
+
+export const renewalParamsSchema = z.object({
+  windowDays: z.number().int().min(1).max(365),
+  copyDocuments: z.boolean(),
+});
 
 const rangeBin = z.object({
   /** inclusive */
@@ -154,6 +176,8 @@ export const productParamsSchema = z
       /** Approvers may lower (never raise) the proposed limit. */
       approverCanReduceLimit: z.boolean(),
     }),
+    review: reviewParamsSchema.default(defaultReviewParams),
+    renewal: renewalParamsSchema.default(defaultRenewalParams),
   })
   .superRefine((p, ctx) => {
     if (p.limits.minLimit > p.limits.maxLimit) {
@@ -194,6 +218,13 @@ export const productParamsSchema = z
           message: 'in/notIn need an array value; other operators need a single value',
         });
       }
+    });
+    const reviewCodes = new Set<string>();
+    p.review.rules.forEach((r, i) => {
+      if (reviewCodes.has(r.code)) {
+        ctx.addIssue({ code: 'custom', path: ['review', 'rules', i, 'code'], message: `Duplicate review rule code ${r.code}` });
+      }
+      reviewCodes.add(r.code);
     });
     const cutoffs = p.scorecard.gradeCutoffs;
     for (let i = 1; i < cutoffs.length; i++) {

@@ -88,7 +88,7 @@ export interface ApprovalRound {
 export interface RuleResult {
   code: string;
   description: string;
-  severity: 'KNOCKOUT' | 'REFER';
+  severity: 'KNOCKOUT' | 'REFER' | 'FREEZE' | 'REVIEW';
   fact: string;
   operator: string;
   expected: unknown;
@@ -154,6 +154,8 @@ export interface Assessment {
 export interface Application {
   _id: string;
   applicationNumber: string;
+  type: 'NEW' | 'RENEWAL';
+  renewalOfLimitId?: string;
   status: string;
   maker: Actor & { branchCode?: string };
   applicant: Applicant;
@@ -181,7 +183,7 @@ export interface Application {
 
 export type ApplicationSummary = Pick<
   Application,
-  '_id' | 'applicationNumber' | 'status' | 'maker' | 'requestedLimit' | 'submittedAt' | 'createdAt' | 'updatedAt'
+  '_id' | 'applicationNumber' | 'type' | 'status' | 'maker' | 'requestedLimit' | 'submittedAt' | 'createdAt' | 'updatedAt'
 > & {
   applicant: Pick<Applicant, 'fullName' | 'nrc'>;
   assessment?: { segment: string; score: { grade: string; total: number }; recommendation: string; limit: { finalLimit: number } };
@@ -232,6 +234,51 @@ export interface CreditLimit {
   status: string;
   productConfigVersion: number;
   events: { at: string; type: string; by: Actor; reason: string }[];
+  freezeSource?: 'REVIEW' | 'MANUAL';
+  lastReviewedAt?: string;
+  nextReviewDueAt?: string;
+  renewalOf?: string;
+  renewedBy?: string;
+  renewal: {
+    windowOpensAt: string;
+    due: boolean;
+    openApplication: { _id: string; applicationNumber: string; status: string } | null;
+  };
+  openReview: { _id: string; reviewNumber: string; status: string } | null;
+  reviews?: LimitReview[];
+}
+
+export type ReviewAction = 'NO_CHANGE' | 'DECREASE' | 'INCREASE' | 'FREEZE' | 'UNFREEZE' | 'CANCEL';
+
+export interface LimitReview {
+  _id: string;
+  reviewNumber: string;
+  creditLimitId: string;
+  limitNumber: string;
+  applicationId: string;
+  customer: { nrc: string; fullName: string };
+  trigger: 'SCHEDULED' | 'MANUAL';
+  requestedBy: Actor;
+  runAt: string;
+  configVersion: number;
+  before: { status: string; approvedLimit: number; availableLimit: number; grade: string; segment: string };
+  snapshot?: {
+    facts: Record<string, unknown>;
+    ruleResults: RuleResult[];
+    score: Assessment['score'];
+    income: Assessment['income'];
+    limit: Assessment['limit'];
+    screening: Assessment['screening'];
+    guarantors: GuarantorCheck[];
+    origin: { segment: string; grade: string; assessedIncome: number };
+  };
+  recommendation: { action: ReviewAction; proposedLimit: number; maxEligibleLimit: number; reasons: { code: string; message: string }[] };
+  autoAction?: { action: string; at: string };
+  status: 'CLOSED' | 'PENDING_DECISION' | 'PROPOSED' | 'APPLIED' | 'SUPERSEDED';
+  proposal?: { action: ReviewAction; newLimit?: number; comment: string; by: Actor; at: string };
+  decision?: { outcome: string; comment?: string; by: Actor; at: string };
+  rejectedProposals: { action: ReviewAction; newLimit?: number; comment: string; by: Actor; rejectedBy: Actor; rejectedAt: string }[];
+  closedNote?: string;
 }
 
 export interface ChangeRequest {

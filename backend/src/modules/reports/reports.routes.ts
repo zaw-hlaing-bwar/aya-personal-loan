@@ -2,6 +2,8 @@ import { Router } from 'express';
 import { Application } from '../../models/Application.js';
 import { CreditLimit } from '../../models/CreditLimit.js';
 import { visibilityFilter } from '../applications/applications.service.js';
+import { LimitReview } from '../../models/LimitReview.js';
+import { getActiveConfig } from '../config/config.service.js';
 
 export const reportsRouter = Router();
 
@@ -53,6 +55,16 @@ reportsRouter.get('/summary', async (req, res) => {
     ]),
   ]);
 
+  const { params } = await getActiveConfig();
+  const [reviewsByStatus, renewalsDue, autoFrozen30d, reviewActions30d] = await Promise.all([
+    LimitReview.aggregate([{ $match: { status: { $in: ['PENDING_DECISION', 'PROPOSED'] } } }, { $group: { _id: '$status', count: { $sum: 1 } } }]),
+    CreditLimit.countDocuments({ status: 'ACTIVE', expiryDate: { $lte: new Date(Date.now() + params.renewal.windowDays * 86_400_000) } }),
+    LimitReview.countDocuments({ 'autoAction.action': 'FREEZE', runAt: { $gte: since } }),
+    LimitReview.aggregate([
+      { $match: { status: 'APPLIED', 'decision.at': { $gte: since } } },
+      { $group: { _id: '$proposal.action', count: { $sum: 1 } } },
+    ]),
+  ]);
   const d = decided[0] ?? { approved: 0, declined: 0, autoDeclined: 0, avgTatHours: null };
   res.json({
     applicationsByStatus: Object.fromEntries(byStatus.map((s) => [s._id, s.count])),
@@ -68,5 +80,12 @@ reportsRouter.get('/summary', async (req, res) => {
     limits: Object.fromEntries(limits.map((l) => [l._id, { count: l.count, total: l.total }])),
     activeLimitsByGrade: limitsByGrade.map((g) => ({ grade: g._id, count: g.count, total: g.total })),
     activeLimitsBySegment: limitsBySegment.map((g) => ({ segment: g._id, count: g.count, total: g.total })),
+    lifecycle: {
+      reviewsPendingDecision: reviewsByStatus.find((r) => r._id === 'PENDING_DECISION')?.count ?? 0,
+      reviewsAwaitingApproval: reviewsByStatus.find((r) => r._id === 'PROPOSED')?.count ?? 0,
+      renewalsDue,
+      autoFrozenLast30Days: autoFrozen30d,
+      reviewActionsLast30Days: Object.fromEntries(reviewActions30d.map((r) => [r._id, r.count])),
+    },
   });
 });

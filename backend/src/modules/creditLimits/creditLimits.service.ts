@@ -1,10 +1,13 @@
 import { z } from 'zod';
 import { Actor, actorRef } from '../../common/actor.js';
-import { addMonths } from '../../common/money.js';
+import { addDays, addMonths } from '../../common/money.js';
 import { badRequest, conflict, forbidden, notFound } from '../../common/errors.js';
 import { LIMIT_ADMIN_ROLES, MAKER_ROLES } from '../../common/roles.js';
 import { Application } from '../../models/Application.js';
 import { CreditLimit, LIMIT_STATUSES } from '../../models/CreditLimit.js';
+import { LimitReview, OPEN_REVIEW_STATUSES } from '../../models/LimitReview.js';
+import { getActiveConfig } from '../config/config.service.js';
+import { supersedeStaleReviews } from '../reviews/reviews.service.js';
 import { nextNumber } from '../../models/Counter.js';
 import { hasRole } from '../../middleware/auth.js';
 import { audit } from '../audit/audit.service.js';
@@ -25,10 +28,27 @@ export async function acceptOffer(actor: Actor, id: string, input: z.infer<typeo
   if (app.status !== 'OFFERED' || !app.offer) throw conflict(`No open offer (application is ${app.status})`);
 
   const now = new Date();
+  const { params } = await getActiveConfig();
+
+  // A renewal replaces the limit it renews; the drawn amount carries over.
+  const old = app.type === 'RENEWAL' ? await CreditLimit.findById(app.renewalOfLimitId) : null;
+  if (app.type === 'RENEWAL') {
+    if (!old) throw conflict('The limit being renewed no longer exists');
+    const alreadyDone = old.status === 'RENEWED' && old.renewedBy;
+    if (!alreadyDone && !['ACTIVE', 'EXPIRED'].includes(old.status)) {
+      throw conflict(`The limit being renewed is ${old.status}; the renewal cannot be completed`);
+    }
+  }
+
   let limit = await CreditLimit.findOne({ applicationId: app._id });
   if (!limit) {
-    const other = await CreditLimit.findOne({ 'customer.nrc': app.applicant.nrc, status: { $in: ['ACTIVE', 'FROZEN'] } }).lean();
+    const other = await CreditLimit.findOne({
+      'customer.nrc': app.applicant.nrc,
+      status: { $in: ['ACTIVE', 'FROZEN'] },
+      ...(old ? { _id: { $ne: old._id } } : {}),
+    }).lean();
     if (other) throw conflict(`Customer already holds credit limit ${other.limitNumber}`);
+    const drawn = old ? Math.max(0, old.approvedLimit - old.availableLimit) : 0;
     limit = await CreditLimit.create({
       limitNumber: await nextNumber('CL'),
       applicationId: app._id,
@@ -44,15 +64,40 @@ export async function acceptOffer(actor: Actor, id: string, input: z.infer<typeo
       grade: app.assessment?.score?.grade,
       currency: app.offer.currency ?? undefined,
       approvedLimit: app.offer.limit!,
-      availableLimit: app.offer.limit!,
+      availableLimit: Math.max(0, app.offer.limit! - drawn),
       interestRatePct: app.offer.interestRatePct ?? undefined,
       processingFeePct: app.offer.processingFeePct ?? undefined,
       validFrom: now,
       expiryDate: addMonths(now, app.offer.limitValidityMonths ?? 12),
       status: 'ACTIVE',
       productConfigVersion: app.assessment?.configVersion,
-      events: [{ at: now, type: 'ACTIVATED', by: actorRef(actor), reason: `Offer accepted (${input.method})` }],
+      nextReviewDueAt: addDays(now, params.review.frequencyDays),
+      renewalOf: old?._id,
+      events: [
+        {
+          at: now,
+          type: 'ACTIVATED',
+          by: actorRef(actor),
+          reason: `Offer accepted (${input.method})${old ? `; renews ${old.limitNumber}, drawn ${drawn.toLocaleString()} carried over` : ''}`,
+        },
+      ],
     });
+  }
+
+  if (old && old.status !== 'RENEWED') {
+    await CreditLimit.updateOne(
+      { _id: old._id, status: old.status },
+      {
+        status: 'RENEWED',
+        renewedBy: limit._id,
+        $push: { events: { at: now, type: 'RENEWED', by: actorRef(actor), reason: `Replaced by ${limit.limitNumber}` } },
+      },
+    );
+    await LimitReview.updateMany(
+      { creditLimitId: old._id, status: { $in: OPEN_REVIEW_STATUSES } },
+      { status: 'SUPERSEDED', closedNote: `Limit renewed as ${limit.limitNumber}` },
+    );
+    await audit(actor, 'LIMIT_RENEWED', 'CreditLimit', String(old._id), { newLimit: limit.limitNumber });
   }
 
   app.offer.status = 'ACCEPTED';
@@ -86,9 +131,9 @@ export async function rejectOffer(actor: Actor, id: string, comment: string) {
 }
 
 type LimitStatus = (typeof LIMIT_STATUSES)[number];
-const TRANSITIONS: Record<string, { from: LimitStatus[]; to: LimitStatus; event: string }> = {
-  freeze: { from: ['ACTIVE'], to: 'FROZEN', event: 'FROZEN' },
-  unfreeze: { from: ['FROZEN'], to: 'ACTIVE', event: 'UNFROZEN' },
+const TRANSITIONS: Record<string, { from: LimitStatus[]; to: LimitStatus; event: string; set?: Record<string, unknown> }> = {
+  freeze: { from: ['ACTIVE'], to: 'FROZEN', event: 'FROZEN', set: { freezeSource: 'MANUAL' } },
+  unfreeze: { from: ['FROZEN'], to: 'ACTIVE', event: 'UNFROZEN', set: { $unset: { freezeSource: 1 } } },
   cancel: { from: ['ACTIVE', 'FROZEN'], to: 'CANCELLED', event: 'CANCELLED' },
 };
 
@@ -99,7 +144,7 @@ export async function changeLimitStatus(actor: Actor, id: string, op: keyof type
   if (!t) throw badRequest('Unknown operation');
   const limit = await CreditLimit.findOneAndUpdate(
     { _id: id, status: { $in: t.from } },
-    { status: t.to, $push: { events: { at: new Date(), type: t.event, by: actorRef(actor), reason } } },
+    { ...t.set, status: t.to, $push: { events: { at: new Date(), type: t.event, by: actorRef(actor), reason } } },
     { returnDocument: 'after' },
   );
   if (!limit) {
@@ -123,5 +168,6 @@ export async function runExpiryJob(now = new Date()) {
     { status: { $in: ['ACTIVE', 'FROZEN'] }, expiryDate: { $lt: now } },
     { status: 'EXPIRED', $push: { events: { at: now, type: 'EXPIRED', by: { userId: 'SYSTEM', name: 'System' }, reason: 'Validity ended' } } },
   );
-  return { offersExpired: offers.length, limitsExpired: limits.modifiedCount };
+  const reviewsSuperseded = await supersedeStaleReviews();
+  return { offersExpired: offers.length, limitsExpired: limits.modifiedCount, reviewsSuperseded };
 }

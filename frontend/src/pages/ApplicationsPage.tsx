@@ -70,7 +70,7 @@ export function ApplicationsPage({ scope }: { scope: 'all' | 'queue' }) {
                   const step = a.approval?.steps?.[a.approval.currentStep ?? 0];
                   return (
                     <tr key={a._id} className="clickable" onClick={() => nav(`/applications/${a._id}`)}>
-                      <td className="mono">{a.applicationNumber}</td>
+                      <td className="mono">{a.applicationNumber}{a.type === 'RENEWAL' && <div><Badge value="RENEWAL" tone="info" /></div>}</td>
                       <td>{a.applicant.fullName}<div className="small muted mono">{a.applicant.nrc}</div></td>
                       <td><Badge value={a.status} /></td>
                       <td>{a.assessment?.segment ?? '—'}</td>

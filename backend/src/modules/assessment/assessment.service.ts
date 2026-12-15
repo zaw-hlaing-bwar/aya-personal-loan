@@ -8,11 +8,15 @@ import type { ProductParams, Segment } from '../config/productConfig.schema.js';
 import { coreBanking } from '../corebanking/mockCoreBanking.js';
 import type { CbsCustomer } from '../corebanking/types.js';
 import { screenPerson } from '../screening/screening.service.js';
-import { Assessment, EmployerSnapshot, GuarantorCheck, determineSegment, runAssessment } from './engine.js';
+import { Assessment, AssessmentInput, EmployerSnapshot, GuarantorCheck, determineSegment, runAssessment } from './engine.js';
 import { deriveFeatures } from './features.js';
 
 /** The application's employer, or failing that the payroll employer known to core banking. */
-async function resolveEmployer(app: ApplicationDocument, cbs: CbsCustomer | null): Promise<EmployerSnapshot | null> {
+async function resolveEmployer(
+  app: ApplicationDocument,
+  cbs: CbsCustomer | null,
+  excludeLimitIds: Types.ObjectId[] = [],
+): Promise<EmployerSnapshot | null> {
   const employerId = app.applicant.employment?.employerId;
   const emp = employerId
     ? await Employer.findById(employerId).lean()
@@ -22,7 +26,14 @@ async function resolveEmployer(app: ApplicationDocument, cbs: CbsCustomer | null
   if (!emp) return null;
 
   const [exposure] = await CreditLimit.aggregate<{ total: number }>([
-    { $match: { employerId: emp._id, status: { $in: ['ACTIVE', 'FROZEN'] }, applicationId: { $ne: app._id } } },
+    {
+      $match: {
+        employerId: emp._id,
+        status: { $in: ['ACTIVE', 'FROZEN'] },
+        applicationId: { $ne: app._id },
+        _id: { $nin: excludeLimitIds },
+      },
+    },
     { $group: { _id: null, total: { $sum: '$approvedLimit' } } },
   ]);
   return {
@@ -36,16 +47,18 @@ async function resolveEmployer(app: ApplicationDocument, cbs: CbsCustomer | null
   };
 }
 
-async function checkGuarantor(
+export async function checkGuarantor(
   app: ApplicationDocument,
   g: ApplicationDocument['guarantors'][number],
   p: ProductParams,
   now: Date,
+  /** Applications whose guarantees should not count (the one a renewal replaces). */
+  excludeAppIds: Types.ObjectId[] = [],
 ): Promise<GuarantorCheck> {
   const [screening, activeGuarantees, gCbs] = await Promise.all([
     screenPerson(g.nrc, g.fullName),
     Application.countDocuments({
-      _id: { $ne: app._id },
+      _id: { $nin: [app._id, ...excludeAppIds] },
       status: { $in: LIVE_GUARANTEE_STATUSES },
       'guarantors.nrc': g.nrc,
     }),
@@ -85,36 +98,55 @@ async function checkGuarantor(
   };
 }
 
-export async function assessApplication(app: ApplicationDocument, cfg: ActiveConfig, now = new Date()): Promise<Assessment> {
+export interface InputOptions {
+  /** Overrides the requested amount (reviews use the product maximum to measure capacity). */
+  requestedLimit?: number;
+  /** Months elapsed since the application, added to time with employer (reviews). */
+  extraEmploymentMonths?: number;
+}
+
+/** Gathers everything the engine needs: core banking, employer, screening and guarantor checks. */
+export async function buildAssessmentInput(
+  app: ApplicationDocument,
+  cfg: ActiveConfig,
+  now = new Date(),
+  opts: InputOptions = {},
+): Promise<AssessmentInput> {
   const p = cfg.params;
   const cbsCustomer = await coreBanking.findCustomerByNrc(app.applicant.nrc);
+  // A renewal replaces the old limit: neither the old limit (employer cap) nor its
+  // application (guarantor's live guarantees) may count against the renewal.
+  const exclude = app.renewalOfLimitId ? [app.renewalOfLimitId] : [];
+  const oldLimit = app.renewalOfLimitId ? await CreditLimit.findById(app.renewalOfLimitId).select('applicationId').lean() : null;
+  const excludeApps = oldLimit?.applicationId ? [oldLimit.applicationId] : [];
   const [employer, screening, guarantors] = await Promise.all([
-    resolveEmployer(app, cbsCustomer),
+    resolveEmployer(app, cbsCustomer, exclude),
     screenPerson(app.applicant.nrc, app.applicant.fullName),
-    Promise.all(app.guarantors.map((g) => checkGuarantor(app, g, p, now))),
+    Promise.all(app.guarantors.map((g) => checkGuarantor(app, g, p, now, excludeApps))),
   ]);
 
-  return runAssessment(
-    {
-      now,
-      configVersion: cfg.version,
-      applicant: {
-        age: ageOn(app.applicant.dateOfBirth, now),
-        employmentMonths: app.applicant.employment?.employmentMonths ?? 0,
-        residenceYears: app.applicant.residenceYears ?? 0,
-        dependents: app.applicant.dependents ?? 0,
-        declaredMonthlyIncome: app.applicant.declaredMonthlyIncome,
-        declaredMonthlyObligations: app.applicant.declaredMonthlyObligations ?? 0,
-        documentedMonthlyIncome: app.applicant.documentedMonthlyIncome ?? null,
-      },
-      requestedLimit: app.requestedLimit,
-      employer,
-      cbs: deriveFeatures(cbsCustomer, now),
-      screening,
-      guarantors,
+  return {
+    now,
+    configVersion: cfg.version,
+    applicant: {
+      age: ageOn(app.applicant.dateOfBirth, now),
+      employmentMonths: (app.applicant.employment?.employmentMonths ?? 0) + (opts.extraEmploymentMonths ?? 0),
+      residenceYears: app.applicant.residenceYears ?? 0,
+      dependents: app.applicant.dependents ?? 0,
+      declaredMonthlyIncome: app.applicant.declaredMonthlyIncome,
+      declaredMonthlyObligations: app.applicant.declaredMonthlyObligations ?? 0,
+      documentedMonthlyIncome: app.applicant.documentedMonthlyIncome ?? null,
     },
-    p,
-  );
+    requestedLimit: opts.requestedLimit ?? app.requestedLimit,
+    employer,
+    cbs: deriveFeatures(cbsCustomer, now),
+    screening,
+    guarantors,
+  };
+}
+
+export async function assessApplication(app: ApplicationDocument, cfg: ActiveConfig, now = new Date()): Promise<Assessment> {
+  return runAssessment(await buildAssessmentInput(app, cfg, now), cfg.params);
 }
 
 /** Segment without a full assessment: used for the document checklist while drafting. */

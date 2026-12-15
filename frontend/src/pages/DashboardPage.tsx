@@ -15,6 +15,13 @@ interface Summary {
   limits: Record<string, { count: number; total: number }>;
   activeLimitsByGrade: { grade: string; count: number; total: number }[];
   activeLimitsBySegment: { segment: string; count: number; total: number }[];
+  lifecycle: {
+    reviewsPendingDecision: number;
+    reviewsAwaitingApproval: number;
+    renewalsDue: number;
+    autoFrozenLast30Days: number;
+    reviewActionsLast30Days: Record<string, number>;
+  };
 }
 
 export function DashboardPage() {
@@ -47,6 +54,23 @@ export function DashboardPage() {
         <Stat k="Pending approval" v={num(s.PENDING_APPROVAL ?? 0)} />
         <Stat k="Offers open" v={num(s.OFFERED ?? 0)} />
         <Stat k="Active limits" v={num(data.limits.ACTIVE?.count ?? 0)} sub={mmk(data.limits.ACTIVE?.total ?? 0)} />
+      </div>
+
+      <div className="grid cols-4" style={{ marginBottom: 16 }}>
+        <Link to="/reviews" className="stat" style={{ color: 'inherit' }}>
+          <div className="k">Reviews waiting for a proposal</div><div className="v">{num(data.lifecycle.reviewsPendingDecision)}</div>
+        </Link>
+        <Link to="/reviews" className="stat" style={{ color: 'inherit' }}>
+          <div className="k">Review proposals to approve</div><div className="v">{num(data.lifecycle.reviewsAwaitingApproval)}</div>
+        </Link>
+        <Link to="/limits?filter=renewal" className="stat" style={{ color: 'inherit' }}>
+          <div className="k">Limits due for renewal</div><div className="v">{num(data.lifecycle.renewalsDue)}</div>
+        </Link>
+        <Stat
+          k="Auto-frozen by review (30 days)"
+          v={num(data.lifecycle.autoFrozenLast30Days)}
+          sub={Object.entries(data.lifecycle.reviewActionsLast30Days).map(([a, n]) => `${label(a)}: ${n}`).join(' · ') || undefined}
+        />
       </div>
 
       <div className="grid cols-2">

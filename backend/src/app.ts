@@ -14,6 +14,7 @@ import { creditLimitsRouter } from './modules/creditLimits/creditLimits.routes.j
 import { coreBankingRouter } from './modules/corebanking/corebanking.routes.js';
 import { reportsRouter } from './modules/reports/reports.routes.js';
 import { auditRouter } from './modules/audit/audit.routes.js';
+import { reviewsRouter } from './modules/reviews/reviews.routes.js';
 
 export function createApp() {
   const app = express();
@@ -35,6 +36,7 @@ export function createApp() {
   api.use('/change-requests', changeRequestsRouter);
   api.use('/applications', applicationsRouter);
   api.use('/credit-limits', creditLimitsRouter);
+  api.use('/limit-reviews', reviewsRouter);
   api.use('/core-banking', coreBankingRouter);
   api.use('/reports', reportsRouter);
   api.use('/audit', auditRouter);

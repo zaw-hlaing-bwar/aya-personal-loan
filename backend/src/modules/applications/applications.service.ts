@@ -139,7 +139,9 @@ export async function createApplication(actor: Actor, input: z.infer<typeof crea
   const open = await Application.findOne({ 'applicant.nrc': nrc, status: { $in: OPEN_STATUSES } }).lean();
   if (open) throw conflict(`Customer already has an open application ${open.applicationNumber} (${open.status})`);
   const limit = await CreditLimit.findOne({ 'customer.nrc': nrc, status: { $in: ['ACTIVE', 'FROZEN'] } }).lean();
-  if (limit) throw conflict(`Customer already holds credit limit ${limit.limitNumber} (${limit.status})`);
+  if (limit) {
+    throw conflict(`Customer already holds credit limit ${limit.limitNumber} (${limit.status}). To extend it, use Renew on the limit.`);
+  }
 
   await validateEmployer(input.applicant.employment.employerId);
   const cbs = await coreBanking.findCustomerByNrc(nrc);

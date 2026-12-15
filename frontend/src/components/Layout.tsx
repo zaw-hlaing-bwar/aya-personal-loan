@@ -23,7 +23,9 @@ export function Layout() {
         {hasRole('BRANCH_OFFICER') && link('/applications/new', 'New application')}
         {link('/applications', 'Applications')}
         {hasRole(...APPROVER_ROLES) && link('/queue', 'My approval queue')}
+        <div className="section">Portfolio</div>
         {link('/limits', 'Credit limits')}
+        {hasRole('CREDIT_ANALYST', 'CREDIT_MANAGER', 'CREDIT_HEAD', 'CREDIT_COMMITTEE', 'RISK_ADMIN', 'ADMIN') && link('/reviews', 'Limit reviews')}
         {hasRole('RISK_ADMIN', 'CREDIT_HEAD', 'ADMIN', 'CREDIT_MANAGER', 'CREDIT_ANALYST') && (
           <>
             <div className="section">Configuration</div>

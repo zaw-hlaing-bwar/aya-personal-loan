@@ -14,6 +14,7 @@ import { ChangeRequestsPage } from './pages/ChangeRequestsPage';
 import { UsersPage } from './pages/UsersPage';
 import { AuditPage } from './pages/AuditPage';
 import { CoreBankingPage } from './pages/CoreBankingPage';
+import { LimitReviewsPage } from './pages/LimitReviewsPage';
 
 function Routed() {
   const { user, loading } = useAuth();
@@ -28,6 +29,7 @@ function Routed() {
         <Route path="applications/:id" element={<ApplicationDetailPage />} />
         <Route path="queue" element={<ApplicationsPage scope="queue" />} />
         <Route path="limits" element={<CreditLimitsPage />} />
+        <Route path="reviews" element={<LimitReviewsPage />} />
         <Route path="config/product" element={<ProductConfigPage />} />
         <Route path="config/employers" element={<EmployersPage />} />
         <Route path="config/negative-list" element={<NegativeListPage />} />

@@ -11,6 +11,8 @@ export interface CbsFeatures {
   salaryMonths6: number | null;
   avgSalary: number | null;
   salaryRegularity: number | null;
+  /** Complete months since the last salary credit (0 = paid last month). null = none in the 6-month window. */
+  monthsSinceLastSalary: number | null;
   avgMonthEndBalance: number | null;
   balanceVolatility: number | null;
   internalOutstanding: number;
@@ -41,6 +43,7 @@ export function deriveFeatures(cbs: CbsCustomer | null, now: Date): CbsFeatures 
       salaryMonths6: null,
       avgSalary: null,
       salaryRegularity: null,
+      monthsSinceLastSalary: null,
       avgMonthEndBalance: null,
       balanceVolatility: null,
       internalOutstanding: 0,
@@ -92,6 +95,7 @@ export function deriveFeatures(cbs: CbsCustomer | null, now: Date): CbsFeatures 
   }
 
   const active = cbs.facilities.filter((f) => f.status === 'ACTIVE');
+  const lastSalaryIdx = window.map((m) => salaryByMonth.has(m)).lastIndexOf(true);
 
   return {
     isExistingCustomer: true,
@@ -102,6 +106,7 @@ export function deriveFeatures(cbs: CbsCustomer | null, now: Date): CbsFeatures 
     salaryMonths6: salaryByMonth.size,
     avgSalary: salaries.length ? Math.round(sum(salaries) / salaries.length) : null,
     salaryRegularity: n ? Math.round((salaryByMonth.size / LOOKBACK) * 100) / 100 : null,
+    monthsSinceLastSalary: lastSalaryIdx === -1 ? null : window.length - 1 - lastSalaryIdx,
     avgMonthEndBalance: n ? Math.round(sum(balances) / n) : null,
     balanceVolatility: volatility,
     internalOutstanding: sum(active.map((f) => f.outstanding)),

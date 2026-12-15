@@ -1,4 +1,5 @@
 import type { ProductParams } from './productConfig.schema.js';
+import { defaultRenewalParams, defaultReviewParams } from './lifecycleDefaults.js';
 
 /**
  * Starting configuration loaded by the seed script.
@@ -138,4 +139,6 @@ export const defaultProductParams: ProductParams = {
       },
     ],
   },
+  review: defaultReviewParams,
+  renewal: defaultRenewalParams,
 };
