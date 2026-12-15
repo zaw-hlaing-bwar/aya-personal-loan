@@ -1,6 +1,8 @@
 import { useState } from 'react';
 import { api } from '../lib/api';
-import { mmk } from '../lib/format';
+import { label, mmk } from '../lib/format';
+import { useT } from '../lib/i18n';
+import { NrcHint, NrcInput } from './NrcField';
 import { useAsync } from '../lib/useAsync';
 import type { Applicant, Employer } from '../lib/types';
 import { Alert } from './ui';
@@ -45,6 +47,7 @@ export function ApplicantForm({
   const [lookup, setLookup] = useState<CbsLookup | null>(null);
   const [lookupMsg, setLookupMsg] = useState<string | null>(null);
   const a = value.applicant;
+  const t = useT();
 
   const set = (patch: Partial<Applicant>) => onChange({ ...value, applicant: { ...a, ...patch } });
   const setEmp = (patch: Partial<Applicant['employment']>) => set({ employment: { ...a.employment, ...patch } });
@@ -71,35 +74,37 @@ export function ApplicantForm({
         },
       });
     } catch {
-      setLookupMsg('Not found in core banking: this will be treated as a new-to-bank customer.');
+      setLookupMsg(t('Not found in core banking: this will be treated as a new-to-bank customer.'));
     }
   };
 
   return (
     <>
-      <h3>Customer</h3>
+      <h3>{t('Customer')}</h3>
       <div className="form-grid">
         <label className="field">
-          NRC (e.g. 12/BAHANA(N)123456)
+          {t('NRC')}
           <div className="actions" style={{ flexWrap: 'nowrap' }}>
-            <input value={a.nrc} disabled={nrcLocked} onChange={(e) => set({ nrc: e.target.value.toUpperCase() })} style={{ flex: 1 }} />
+            <NrcInput value={a.nrc} disabled={nrcLocked} onChange={(v) => set({ nrc: v })} style={{ flex: 1 }} />
             {!nrcLocked && (
-              <button type="button" className="small" onClick={doLookup} disabled={!a.nrc}>Look up</button>
+              <button type="button" className="small" onClick={doLookup} disabled={!a.nrc}>{t('Look up')}</button>
             )}
           </div>
+          {!nrcLocked && <NrcHint value={a.nrc} />}
         </label>
         <label className="field span-2">
-          Full name
+          {t('Full name')}
           <input value={a.fullName} onChange={(e) => set({ fullName: e.target.value })} />
         </label>
         {(lookup || lookupMsg) && (
           <div className="span-3">
             {lookup ? (
               <Alert tone="info">
-                Existing customer {lookup.customerId} since {lookup.customerSince}
-                {lookup.payroll ? ` · payroll via ${lookup.payroll.employerName}` : ''} · avg inflow{' '}
-                {mmk(lookup.features.avgMonthlyInflow)} · bank obligations {mmk(lookup.features.internalMonthlyObligations)}/month
-                {lookup.features.currentDpd ? ` · ⚠ currently ${lookup.features.currentDpd} days overdue` : ''}
+                {t('Existing customer {id} since {since}', { id: lookup.customerId, since: lookup.customerSince })}
+                {lookup.payroll ? ` · ${t('payroll via {employer}', { employer: lookup.payroll.employerName })}` : ''}
+                {' · '}{t('avg inflow {amount}', { amount: mmk(lookup.features.avgMonthlyInflow) })}
+                {' · '}{t('bank obligations {amount}/month', { amount: mmk(lookup.features.internalMonthlyObligations) })}
+                {lookup.features.currentDpd ? ` · ⚠ ${t('currently {days} days overdue', { days: lookup.features.currentDpd })}` : ''}
               </Alert>
             ) : (
               <Alert tone="warn">{lookupMsg}</Alert>
@@ -107,56 +112,56 @@ export function ApplicantForm({
           </div>
         )}
         <label className="field">
-          Date of birth
+          {t('Date of birth')}
           <input type="date" value={a.dateOfBirth?.slice(0, 10) ?? ''} onChange={(e) => set({ dateOfBirth: e.target.value })} />
         </label>
         <label className="field">
-          Gender
+          {t('Gender')}
           <select value={a.gender ?? ''} onChange={(e) => set({ gender: e.target.value || undefined })}>
-            <option value="">—</option><option value="M">Male</option><option value="F">Female</option><option value="OTHER">Other</option>
+            <option value="">—</option><option value="M">{t('Male')}</option><option value="F">{t('Female')}</option><option value="OTHER">{t('Other')}</option>
           </select>
         </label>
         <label className="field">
-          Marital status
+          {t('Marital status')}
           <select value={a.maritalStatus ?? ''} onChange={(e) => set({ maritalStatus: e.target.value || undefined })}>
             <option value="">—</option>
-            {['SINGLE', 'MARRIED', 'DIVORCED', 'WIDOWED'].map((m) => <option key={m} value={m}>{m.toLowerCase()}</option>)}
+            {['SINGLE', 'MARRIED', 'DIVORCED', 'WIDOWED'].map((m) => <option key={m} value={m}>{t(label(m))}</option>)}
           </select>
         </label>
         <label className="field">
-          Mobile phone
+          {t('Mobile phone')}
           <input value={a.phone} onChange={(e) => set({ phone: e.target.value })} placeholder="09xxxxxxxxx" />
         </label>
         <label className="field">
-          Email
+          {t('Email')}
           <input value={a.email ?? ''} onChange={(e) => set({ email: e.target.value })} />
         </label>
         <label className="field">
-          Dependents
+          {t('Dependents')}
           <input type="number" min={0} value={a.dependents} onChange={(e) => set({ dependents: numIn(e.target.value) })} />
         </label>
         <label className="field span-2">
-          Address
+          {t('Address')}
           <input value={a.address?.line ?? ''} onChange={(e) => setAddr({ line: e.target.value })} />
         </label>
         <label className="field">
-          Township
+          {t('Township')}
           <input value={a.address?.township ?? ''} onChange={(e) => setAddr({ township: e.target.value })} />
         </label>
         <label className="field">
-          Region / state
+          {t('Region / state')}
           <input value={a.address?.region ?? ''} onChange={(e) => setAddr({ region: e.target.value })} />
         </label>
         <label className="field">
-          Years at address
+          {t('Years at address')}
           <input type="number" min={0} value={a.residenceYears} onChange={(e) => set({ residenceYears: numIn(e.target.value) })} />
         </label>
       </div>
 
-      <h3>Employment and income</h3>
+      <h3>{t('Employment and income')}</h3>
       <div className="form-grid">
         <label className="field">
-          Employer (from employer master)
+          {t('Employer (from employer master)')}
           <select
             value={a.employment.employerId ?? ''}
             onChange={(e) => {
@@ -164,54 +169,54 @@ export function ApplicantForm({
               setEmp({ employerId: e.target.value || null, employerName: emp?.name ?? a.employment.employerName });
             }}
           >
-            <option value="">Not in list / other</option>
-            {employers.data?.map((e) => <option key={e._id} value={e._id}>{e.name} ({e.tier.toLowerCase()})</option>)}
+            <option value="">{t('Not in list / other')}</option>
+            {employers.data?.map((e) => <option key={e._id} value={e._id}>{e.name} ({t(label(e.tier))})</option>)}
           </select>
         </label>
         <label className="field">
-          Employer name
+          {t('Employer name')}
           <input value={a.employment.employerName ?? ''} onChange={(e) => setEmp({ employerName: e.target.value })} />
         </label>
         <label className="field">
-          Employment type
+          {t('Employment type')}
           <select value={a.employment.employmentType} onChange={(e) => setEmp({ employmentType: e.target.value })}>
-            <option value="SALARIED">Salaried</option><option value="GOVERNMENT">Government</option><option value="SELF_EMPLOYED">Self-employed</option>
+            <option value="SALARIED">{t('Salaried')}</option><option value="GOVERNMENT">{t('Government')}</option><option value="SELF_EMPLOYED">{t('Self-employed')}</option>
           </select>
         </label>
         <label className="field">
-          Position
+          {t('Position')}
           <input value={a.employment.position ?? ''} onChange={(e) => setEmp({ position: e.target.value })} />
         </label>
         <label className="field">
-          Months with employer
+          {t('Months with employer')}
           <input type="number" min={0} value={a.employment.employmentMonths} onChange={(e) => setEmp({ employmentMonths: numIn(e.target.value) })} />
         </label>
         <span />
         <label className="field">
-          Declared monthly income (MMK)
+          {t('Declared monthly income (MMK)')}
           <input type="number" min={0} value={a.declaredMonthlyIncome} onChange={(e) => set({ declaredMonthlyIncome: numIn(e.target.value) })} />
         </label>
         <label className="field">
-          Monthly payments to other lenders (MMK)
+          {t('Monthly payments to other lenders (MMK)')}
           <input type="number" min={0} value={a.declaredMonthlyObligations} onChange={(e) => set({ declaredMonthlyObligations: numIn(e.target.value) })} />
         </label>
         <label className="field">
-          Income confirmed from payslip/statement (MMK)
+          {t('Income confirmed from payslip/statement (MMK)')}
           <input
-            type="number" min={0} value={a.documentedMonthlyIncome ?? ''} placeholder="Optional; needed for new-to-bank"
+            type="number" min={0} value={a.documentedMonthlyIncome ?? ''} placeholder={t('Optional; needed for new-to-bank')}
             onChange={(e) => set({ documentedMonthlyIncome: e.target.value === '' ? null : Number(e.target.value) })}
           />
         </label>
       </div>
 
-      <h3>Request</h3>
+      <h3>{t('Request')}</h3>
       <div className="form-grid">
         <label className="field">
-          Requested limit (MMK)
+          {t('Requested limit (MMK)')}
           <input type="number" min={0} step={100000} value={value.requestedLimit} onChange={(e) => onChange({ ...value, requestedLimit: numIn(e.target.value) })} />
         </label>
         <label className="field span-2">
-          Purpose
+          {t('Purpose')}
           <input value={value.purpose} onChange={(e) => onChange({ ...value, purpose: e.target.value })} />
         </label>
       </div>

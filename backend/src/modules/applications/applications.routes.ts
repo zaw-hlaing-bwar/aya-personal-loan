@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { nrcMatch } from '../../common/nrc.js';
 import fs from 'node:fs';
 import multer from 'multer';
 import { z } from 'zod';
@@ -75,7 +76,7 @@ applicationsRouter.get('/', async (req, res) => {
   }
   if (q.q) {
     const rx = new RegExp(q.q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
-    filter.$or = [{ applicationNumber: rx }, { 'applicant.fullName': rx }, { 'applicant.nrc': rx }];
+    filter.$or = [{ applicationNumber: rx }, { 'applicant.fullName': rx }, { 'applicant.nrc': rx }, ...nrcMatch(q.q, 'applicant.nrc')];
   }
   const projection = {
     applicationNumber: 1, status: 1, maker: 1, 'applicant.fullName': 1, 'applicant.nrc': 1, requestedLimit: 1,

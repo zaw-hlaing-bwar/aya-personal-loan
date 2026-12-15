@@ -73,6 +73,12 @@ Use these NRCs on the *New application* screen (**Look up** prefills the form). 
    - On acceptance the old limit becomes `RENEWED`, and the new limit carries over the amount already drawn.
 8. **Reports** (*Portfolio → Reports*): the live book by segment, grade, branch and employer tier; how much of each limit is used; applications and approval rate by month; decline reasons; review outcomes; a trend line from a daily snapshot; CSV downloads (audited). Branch staff see their own branch only.
 
+## Myanmar language
+
+- Use the **English / မြန်မာ** switch at the bottom of the menu (or on the login page). The choice is remembered in the browser.
+- NRCs can be typed in Myanmar script, for example `၁၂/ဗဟန(နိုင်)၁၂၃၄၅၆`. The form shows how it will be saved (`12/BAHANA(N)123456`). The English form is what is stored and searched. Searching by a Myanmar NRC also works. Keyboards must type Unicode, not Zawgyi.
+- Translations are in [`frontend/src/lib/my.ts`](frontend/src/lib/my.ts), keyed by the English text. `npm run check:i18n -w frontend` lists any screen text that has no translation. The Myanmar text is a draft and needs review before branch rollout.
+
 ## Configuration (maker-checker)
 
 Everything in the credit policy is configurable and versioned: limits, segment caps, DBR caps, haircuts, pricing, guarantor rules, document checklist, policy rules, scorecard, decision matrix and approval tiers and steps. A risk admin proposes a change. A **different** risk admin or the head of credit approves it, and only then does it take effect as a new version. Each assessment records the configuration version it used. Employer master and negative-list changes follow the same flow.

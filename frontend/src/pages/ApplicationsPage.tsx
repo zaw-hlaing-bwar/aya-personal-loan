@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { api } from '../lib/api';
-import { date, mmk } from '../lib/format';
+import { date, label, mmk } from '../lib/format';
+import { useT } from '../lib/i18n';
 import { useAsync } from '../lib/useAsync';
 import { Alert, Badge, Card, Grade, Loading } from '../components/ui';
 import type { ApplicationSummary } from '../lib/types';
@@ -10,6 +11,7 @@ const STATUSES = ['DRAFT', 'PENDING_APPROVAL', 'RETURNED', 'DECLINED', 'OFFERED'
 
 export function ApplicationsPage({ scope }: { scope: 'all' | 'queue' }) {
   const nav = useNavigate();
+  const t = useT();
   const [status, setStatus] = useState('');
   const [q, setQ] = useState('');
   const [mine, setMine] = useState(false);
@@ -27,25 +29,25 @@ export function ApplicationsPage({ scope }: { scope: 'all' | 'queue' }) {
     <>
       <div className="page-head">
         <div>
-          <h1>{scope === 'queue' ? 'My approval queue' : 'Applications'}</h1>
+          <h1>{scope === 'queue' ? t('My approval queue') : t('Applications')}</h1>
           <div className="muted">
             {scope === 'queue'
-              ? 'Applications whose current approval step needs your role'
-              : 'All applications you can see'}
+              ? t('Applications whose current approval step needs your role')
+              : t('All applications you can see')}
           </div>
         </div>
       </div>
       <Card>
         <div className="actions" style={{ marginBottom: 12 }}>
-          <input placeholder="Search number, name or NRC" value={q} onChange={(e) => { setQ(e.target.value); setPage(1); }} style={{ width: 280 }} />
+          <input placeholder={t('Search number, name or NRC')} value={q} onChange={(e) => { setQ(e.target.value); setPage(1); }} style={{ width: 280 }} />
           {scope === 'all' && (
             <>
               <select value={status} onChange={(e) => { setStatus(e.target.value); setPage(1); }}>
-                <option value="">All statuses</option>
-                {STATUSES.map((s) => <option key={s} value={s}>{s.replace(/_/g, ' ')}</option>)}
+                <option value="">{t('All statuses')}</option>
+                {STATUSES.map((s) => <option key={s} value={s}>{t(label(s))}</option>)}
               </select>
               <label className="field inline">
-                <input type="checkbox" checked={mine} onChange={(e) => { setMine(e.target.checked); setPage(1); }} /> Created by me
+                <input type="checkbox" checked={mine} onChange={(e) => { setMine(e.target.checked); setPage(1); }} /> {t('Created by me')}
               </label>
             </>
           )}
@@ -54,15 +56,15 @@ export function ApplicationsPage({ scope }: { scope: 'all' | 'queue' }) {
         {loading && !data ? (
           <Loading />
         ) : !data?.items.length ? (
-          <div className="empty">{scope === 'queue' ? 'Nothing is waiting for you.' : 'No applications found.'}</div>
+          <div className="empty">{scope === 'queue' ? t('Nothing is waiting for you.') : t('No applications found.')}</div>
         ) : (
           <>
             <table>
               <thead>
                 <tr>
-                  <th>Number</th><th>Applicant</th><th>Status</th><th>Segment</th><th>Grade</th>
-                  <th>Recommendation</th><th className="num">Requested</th><th className="num">Proposed / approved</th>
-                  <th>Current step</th><th>Updated</th>
+                  <th>{t('Number')}</th><th>{t('Applicant')}</th><th>{t('Status')}</th><th>{t('Segment')}</th><th>{t('Grade')}</th>
+                  <th>{t('Recommendation')}</th><th className="num">{t('Requested')}</th><th className="num">{t('Proposed / approved')}</th>
+                  <th>{t('Current step')}</th><th>{t('Updated')}</th>
                 </tr>
               </thead>
               <tbody>
@@ -86,9 +88,9 @@ export function ApplicationsPage({ scope }: { scope: 'all' | 'queue' }) {
               </tbody>
             </table>
             <div className="actions" style={{ marginTop: 12, justifyContent: 'flex-end' }}>
-              <span className="muted small">{data.total} total</span>
-              <button className="small" disabled={page <= 1} onClick={() => setPage(page - 1)}>Previous</button>
-              <button className="small" disabled={page * data.pageSize >= data.total} onClick={() => setPage(page + 1)}>Next</button>
+              <span className="muted small">{t('{n} total', { n: data.total })}</span>
+              <button className="small" disabled={page <= 1} onClick={() => setPage(page - 1)}>{t('Previous')}</button>
+              <button className="small" disabled={page * data.pageSize >= data.total} onClick={() => setPage(page + 1)}>{t('Next')}</button>
             </div>
           </>
         )}

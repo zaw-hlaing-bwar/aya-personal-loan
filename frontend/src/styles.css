@@ -194,3 +194,11 @@ ul.tight { margin: 4px 0 0; padding-left: 18px; }
 .cell-bar { display: block; height: 8px; background: #eef1f5; border-radius: 4px; overflow: hidden; margin-top: 5px; }
 .cell-bar > span { display: block; height: 100%; background: #257de0; border-radius: 4px; }
 
+/* language */
+:lang(my) body, :lang(my) input, :lang(my) select, :lang(my) button { line-height: 1.7; }
+.lang-switch { display: inline-flex; border: 1px solid var(--border); border-radius: 6px; overflow: hidden; }
+.lang-switch button { border: none; border-radius: 0; padding: 3px 10px; font-size: 12px; background: #fff; color: var(--muted); }
+.lang-switch button.on { background: var(--primary); color: #fff; }
+.lang-switch.dark { border-color: #2c456b; }
+.lang-switch.dark button { background: transparent; color: var(--nav-text); }
+.lang-switch.dark button.on { background: #1b3a63; color: #fff; }

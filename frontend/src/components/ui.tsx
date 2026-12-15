@@ -1,5 +1,6 @@
 import { ReactNode } from 'react';
 import { label } from '../lib/format';
+import { useT } from '../lib/i18n';
 
 const STATUS_TONE: Record<string, string> = {
   DRAFT: '', PENDING_APPROVAL: 'info', RETURNED: 'warn', DECLINED: 'bad', OFFERED: 'info',
@@ -10,8 +11,9 @@ const STATUS_TONE: Record<string, string> = {
 };
 
 export function Badge({ value, tone }: { value: string | null | undefined; tone?: string }) {
+  const t = useT();
   if (!value) return <span className="muted">—</span>;
-  return <span className={`badge ${tone ?? STATUS_TONE[value] ?? ''}`}>{label(value)}</span>;
+  return <span className={`badge ${tone ?? STATUS_TONE[value] ?? ''}`}>{t(label(value))}</span>;
 }
 
 export function Grade({ g }: { g?: string | null }) {
@@ -52,7 +54,8 @@ export function Modal({ title, onClose, children }: { title: string; onClose: ()
 }
 
 export function Loading() {
-  return <div className="empty">Loading…</div>;
+  const t = useT();
+  return <div className="empty">{t('Loading…')}</div>;
 }
 
 export function KV({ rows }: { rows: [ReactNode, ReactNode][] }) {

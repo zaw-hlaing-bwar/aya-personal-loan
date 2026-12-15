@@ -193,4 +193,6 @@ Still open, not blocking: which sanctions/AML tool to integrate with (mocked for
 | 6. Lifecycle & MIS | Done: expiry job, freeze/unfreeze/cancel, **periodic review** (auto-freeze, maker-checker decisions), **renewal**, dashboard lifecycle figures, **portfolio reports** (live book by segment/grade/branch/employer tier, utilisation bands, application flow and approval rate by month, decline reasons, review outcomes, daily snapshots for trends, audited CSV extracts scoped by branch). Not yet: repayment performance (arrears/vintage), which needs servicing data |
 | 7. Real integrations & UAT | Not started (core banking, AML screening, SSO, object storage) |
 
-Also not yet done: Myanmar-language UI (i18n), Myanmar-script NRC input, customer mobile channel.
+Myanmar language: done for the branch screens (menu, login, applications list, new application, applicant form, guarantors, documents, offer, status labels), with an English/Myanmar switch; texts are keyed by English, so untranslated screens (head-office settings, reports, reviews) show English. NRCs can be typed in Myanmar script and are stored in the English form. **The Myanmar text is a draft for Operations/Compliance to review.**
+
+Also not yet done: customer mobile channel; township codes are not checked against an official list (to come with core banking integration).

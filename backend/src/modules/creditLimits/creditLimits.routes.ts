@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { nrcMatch } from '../../common/nrc.js';
 import { Types } from 'mongoose';
 import { z } from 'zod';
 import { CreditLimit, LIMIT_STATUSES } from '../../models/CreditLimit.js';
@@ -67,7 +68,7 @@ creditLimitsRouter.get('/', async (req, res) => {
   }
   if (q.q) {
     const rx = new RegExp(q.q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
-    filter.$or = [{ limitNumber: rx }, { 'customer.fullName': rx }, { 'customer.nrc': rx }, { applicationNumber: rx }];
+    filter.$or = [{ limitNumber: rx }, { 'customer.fullName': rx }, { 'customer.nrc': rx }, { applicationNumber: rx }, ...nrcMatch(q.q, 'customer.nrc')];
   }
   const limits = await CreditLimit.find(filter).sort({ createdAt: -1 }).limit(500).lean();
   res.json(await decorate(limits));
