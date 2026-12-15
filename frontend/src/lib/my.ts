@@ -270,4 +270,33 @@ export const MY: Record<string, string> = {
   'Accepted {when} ({method}), recorded by {name}.': '{when} တွင် လက်ခံသည် ({method})၊ {name} မှ မှတ်တမ်းတင်သည်။',
   signature: 'လက်မှတ်',
   'View credit limit →': 'ချေးငွေပမာဏ ကြည့်ရန် →',
+
+  // ---- pre-assessment
+  'Pre-assessment': 'ကြိုတင်စိစစ်ခြင်း',
+  'A quick, indicative check before a formal application. Nothing is sent for approval.':
+    'တရားဝင် မလျှောက်ထားမီ အမြန် ခန့်မှန်းစိစစ်ခြင်း ဖြစ်သည်။ အတည်ပြုရန် မည်သည့်အရာမျှ မတင်သွင်းပါ။',
+  'The customer agrees that the bank may check their account and loan records at the bank for this pre-assessment.':
+    'ဤကြိုတင်စိစစ်မှုအတွက် ဘဏ်ရှိ ၎င်း၏ စာရင်းနှင့် ချေးငွေမှတ်တမ်းများကို ဘဏ်မှ စစ်ဆေးခြင်းကို ဖောက်သည်က သဘောတူပါသည်။',
+  'Checking…': 'စစ်ဆေးနေသည်…',
+  'Run pre-assessment': 'ကြိုတင်စိစစ်မည်',
+  'Eligible to proceed': 'ဆက်လက် လျှောက်ထားနိုင်သည်',
+  'Refer for review': 'ထပ်မံစိစစ်ရန် လိုအပ်သည်',
+  'Not eligible at this stage': 'ယခုအဆင့်တွင် အရည်အချင်း မပြည့်မီပါ',
+  'Indicative amount': 'ခန့်မှန်း ချေးငွေပမာဏ',
+  'Upper end limited by: {what}': 'အများဆုံးပမာဏကို ကန့်သတ်သည့်အချက် - {what}',
+  'Key reasons': 'အဓိက အကြောင်းရင်းများ',
+  'Based on': 'အခြေခံထားသည့် အချက်များ',
+  'Indicative only: this is not a credit offer, commitment or final approval. Full KYC, document verification and credit approval still apply.':
+    'ခန့်မှန်းချက်သာ ဖြစ်သည် - ဤသည်မှာ ချေးငွေကမ်းလှမ်းချက်၊ ကတိကဝတ် သို့မဟုတ် နောက်ဆုံးအတည်ပြုချက် မဟုတ်ပါ။ KYC အပြည့်အစုံ၊ စာရွက်စာတမ်း စစ်ဆေးခြင်းနှင့် ချေးငွေအတည်ပြုခြင်းတို့ ဆက်လက်လိုအပ်ပါသည်။',
+  'Start formal application': 'တရားဝင် လျှောက်လွှာ စတင်မည်',
+  'New pre-assessment': 'ကြိုတင်စိစစ်မှု အသစ်',
+  'Recent pre-assessments': 'မကြာသေးမီက ကြိုတင်စိစစ်မှုများ',
+  'No pre-assessments yet.': 'ကြိုတင်စိစစ်မှု မရှိသေးပါ။',
+  Result: 'ရလဒ်',
+  'Run by': 'စိစစ်သူ',
+  'Formal application': 'တရားဝင် လျှောက်လွှာ',
+  'View application': 'လျှောက်လွှာ ကြည့်ရန်',
+  Start: 'စတင်ရန်',
+  'Prefilled from pre-assessment {number} (indicative amount up to {amount}). Complete the remaining details.':
+    'ကြိုတင်စိစစ်မှု {number} မှ ဖြည့်ထားသည် (ခန့်မှန်းပမာဏ အများဆုံး {amount})။ ကျန်အချက်အလက်များကို ဖြည့်ပါ။',
 };

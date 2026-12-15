@@ -14,6 +14,7 @@ import {
 import { CreditLimit } from '../../models/CreditLimit.js';
 import { Employer } from '../../models/Employer.js';
 import { nextNumber } from '../../models/Counter.js';
+import { PreAssessment } from '../../models/PreAssessment.js';
 import { hasRole } from '../../middleware/auth.js';
 import { audit } from '../audit/audit.service.js';
 import { getActiveConfig } from '../config/config.service.js';
@@ -78,6 +79,8 @@ export const createApplicationSchema = z.object({
   requestedLimit: z.number().positive(),
   tenorMonths: tenor.optional(),
   purpose: z.string().max(500).optional(),
+  /** The pre-assessment this application follows on from, if any. */
+  preAssessmentId: z.string().regex(/^[a-f0-9]{24}$/i).optional(),
 });
 
 export const updateApplicationSchema = z.object({
@@ -109,9 +112,10 @@ export function branchScope(actor: Actor): string | null {
   return hasRole(actor, ...CENTRAL_ROLES) ? null : actor.branchCode ?? '__none__';
 }
 
-export function visibilityFilter(actor: Actor): Record<string, unknown> {
+/** Limits a query to the user's branch; `field` is where the record keeps the branch of the staff who made it. */
+export function visibilityFilter(actor: Actor, field = 'maker.branchCode'): Record<string, unknown> {
   const branch = branchScope(actor);
-  return branch === null ? {} : { 'maker.branchCode': branch };
+  return branch === null ? {} : { [field]: branch };
 }
 
 export async function loadApplication(actor: Actor, id: string): Promise<ApplicationDocument> {
@@ -135,10 +139,19 @@ function assertMakerCanEdit(actor: Actor, app: ApplicationDocument) {
   }
 }
 
-async function validateEmployer(employerId?: string | null) {
+export async function validateEmployer(employerId?: string | null) {
   if (!employerId) return;
   const emp = await Employer.findOne({ _id: employerId, active: true }).lean();
   if (!emp) throw badRequest('Employer not found or inactive');
+}
+
+/** Why this customer cannot start a new application (an open one, or a live limit), or null. */
+export async function existingBusinessReason(nrc: string): Promise<string | null> {
+  const open = await Application.findOne({ 'applicant.nrc': nrc, status: { $in: OPEN_STATUSES } }).lean();
+  if (open) return `Customer already has an open application ${open.applicationNumber} (${open.status})`;
+  const limit = await CreditLimit.findOne({ 'customer.nrc': nrc, status: { $in: ['ACTIVE', 'FROZEN'] } }).lean();
+  if (limit) return `Customer already holds credit limit ${limit.limitNumber} (${limit.status}). To extend it, use Renew on the limit.`;
+  return null;
 }
 
 export async function expireOfferIfDue(app: ApplicationDocument, now = new Date()) {
@@ -159,11 +172,15 @@ export async function createApplication(actor: Actor, input: z.infer<typeof crea
   if (!hasRole(actor, ...MAKER_ROLES)) throw forbidden('Only branch officers can create applications');
   const nrc = input.applicant.nrc;
 
-  const open = await Application.findOne({ 'applicant.nrc': nrc, status: { $in: OPEN_STATUSES } }).lean();
-  if (open) throw conflict(`Customer already has an open application ${open.applicationNumber} (${open.status})`);
-  const limit = await CreditLimit.findOne({ 'customer.nrc': nrc, status: { $in: ['ACTIVE', 'FROZEN'] } }).lean();
-  if (limit) {
-    throw conflict(`Customer already holds credit limit ${limit.limitNumber} (${limit.status}). To extend it, use Renew on the limit.`);
+  const blocked = await existingBusinessReason(nrc);
+  if (blocked) throw conflict(blocked);
+
+  // A pre-assessment the application follows on from: same customer, visible to this user, not yet used.
+  const pre = input.preAssessmentId
+    ? await PreAssessment.findOne({ _id: input.preAssessmentId, ...visibilityFilter(actor, 'createdBy.branchCode') }).lean()
+    : null;
+  if (input.preAssessmentId && (!pre || pre.applicant.nrc !== nrc || pre.applicationId)) {
+    throw badRequest('Pre-assessment not found, for another NRC, or already used for an application');
   }
 
   await validateEmployer(input.applicant.employment.employerId);
@@ -178,9 +195,13 @@ export async function createApplication(actor: Actor, input: z.infer<typeof crea
     tenorMonths: input.tenorMonths,
     purpose: input.purpose,
   });
-  pushTimeline(app, actor, 'CREATED', 'DRAFT');
+  pushTimeline(app, actor, 'CREATED', 'DRAFT', pre ? `From pre-assessment ${pre.number}` : undefined);
   await app.save();
-  await audit(actor, 'APPLICATION_CREATED', 'Application', String(app._id), { applicationNumber: app.applicationNumber });
+  if (pre) await PreAssessment.updateOne({ _id: pre._id }, { applicationId: app._id });
+  await audit(actor, 'APPLICATION_CREATED', 'Application', String(app._id), {
+    applicationNumber: app.applicationNumber,
+    preAssessmentNumber: pre?.number,
+  });
   return app;
 }
 

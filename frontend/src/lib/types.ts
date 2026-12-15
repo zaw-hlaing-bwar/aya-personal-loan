@@ -430,3 +430,22 @@ export interface WorkflowCatalogue {
   ruleCodes: { code: string; description: string }[];
   documentTypes: { type: string; label: string }[];
 }
+
+/** An indicative eligibility check run before a formal application. */
+export interface PreAssessment {
+  _id: string;
+  number: string;
+  createdAt: string;
+  createdBy: { name: string; branchCode?: string };
+  /** The applicant fields the check used. */
+  applicant: Pick<
+    Applicant,
+    'fullName' | 'nrc' | 'dateOfBirth' | 'phone' | 'residenceYears' | 'dependents' | 'employment' | 'declaredMonthlyIncome' | 'declaredMonthlyObligations'
+  >;
+  outcome: 'ELIGIBLE' | 'REFER' | 'NOT_ELIGIBLE';
+  indicativeRange?: { min: number; max: number };
+  limitedBy?: string;
+  reasons: { code: string; message: string }[];
+  assumptions: string[];
+  applicationId?: string;
+}

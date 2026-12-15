@@ -1,15 +1,18 @@
 import { FormEvent, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { api, errorText } from '../lib/api';
 import { Alert, Card } from '../components/ui';
-import { ApplicantForm, emptyApplicant, toPayload } from '../components/ApplicantForm';
-import type { Application } from '../lib/types';
+import { ApplicantForm, emptyApplicant, fromPreAssessment, toPayload } from '../components/ApplicantForm';
+import type { Application, PreAssessment } from '../lib/types';
+import { mmk } from '../lib/format';
 import { useT } from '../lib/i18n';
 
 export function NewApplicationPage() {
   const nav = useNavigate();
   const t = useT();
-  const [value, setValue] = useState(emptyApplicant);
+  // Set when the officer arrives from a pre-assessment result.
+  const pre = (useLocation().state as { preAssessment?: PreAssessment } | null)?.preAssessment;
+  const [value, setValue] = useState(() => (pre ? fromPreAssessment(pre) : emptyApplicant()));
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -18,7 +21,7 @@ export function NewApplicationPage() {
     setBusy(true);
     setError(null);
     try {
-      const app = await api.post<Application>('/applications', toPayload(value));
+      const app = await api.post<Application>('/applications', { ...toPayload(value), preAssessmentId: pre?._id });
       nav(`/applications/${app._id}`);
     } catch (err) {
       setError(errorText(err));
@@ -38,7 +41,14 @@ export function NewApplicationPage() {
       <form onSubmit={submit}>
         <Card>
           <Alert>{error}</Alert>
-          <ApplicantForm value={value} onChange={setValue} />
+          {pre && (
+            <Alert tone="info">
+              {t('Prefilled from pre-assessment {number} (indicative amount up to {amount}). Complete the remaining details.', {
+                number: pre.number, amount: mmk(pre.indicativeRange?.max),
+              })}
+            </Alert>
+          )}
+          <ApplicantForm value={value} onChange={setValue} nrcLocked={!!pre} />
           <div className="actions" style={{ marginTop: 18 }}>
             <button className="primary" disabled={busy}>{busy ? t('Saving…') : t('Create draft')}</button>
             <span className="muted small">{t('Next: add guarantor(s) and upload documents, then submit.')}</span>

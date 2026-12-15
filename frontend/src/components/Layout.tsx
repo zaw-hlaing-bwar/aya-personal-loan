@@ -22,6 +22,7 @@ export function Layout() {
         </div>
         <div className="section">{t('Origination')}</div>
         {link('/', 'Dashboard')}
+        {hasRole('BRANCH_OFFICER', 'BRANCH_MANAGER') && link('/pre-assessment', 'Pre-assessment')}
         {hasRole('BRANCH_OFFICER') && link('/applications/new', 'New application')}
         {link('/applications', 'Applications')}
         {hasRole(...APPROVER_ROLES) && link('/queue', 'My approval queue')}

@@ -5,6 +5,7 @@ import { LoginPage } from './pages/LoginPage';
 import { DashboardPage } from './pages/DashboardPage';
 import { ApplicationsPage } from './pages/ApplicationsPage';
 import { NewApplicationPage } from './pages/NewApplicationPage';
+import { PreAssessmentPage } from './pages/PreAssessmentPage';
 import { ApplicationDetailPage } from './pages/ApplicationDetailPage';
 import { CreditLimitsPage } from './pages/CreditLimitsPage';
 import { ProductConfigPage } from './pages/ProductConfigPage';
@@ -26,6 +27,7 @@ function Routed() {
     <Routes>
       <Route element={<Layout />}>
         <Route index element={<DashboardPage />} />
+        <Route path="pre-assessment" element={<PreAssessmentPage />} />
         <Route path="applications" element={<ApplicationsPage scope="all" />} />
         <Route path="applications/new" element={<NewApplicationPage />} />
         <Route path="applications/:id" element={<ApplicationDetailPage />} />

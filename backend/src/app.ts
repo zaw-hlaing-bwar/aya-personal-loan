@@ -17,6 +17,7 @@ import { auditRouter } from './modules/audit/audit.routes.js';
 import { reviewsRouter } from './modules/reviews/reviews.routes.js';
 import { eligibilityRouter } from './modules/eligibility/eligibility.routes.js';
 import { workflowsRouter } from './modules/workflows/workflow.routes.js';
+import { preAssessmentsRouter } from './modules/preAssessments/preAssessments.routes.js';
 
 export function createApp() {
   const app = express();
@@ -36,6 +37,7 @@ export function createApp() {
   api.use('/employers', employersRouter);
   api.use('/negative-list', negativeListRouter);
   api.use('/change-requests', changeRequestsRouter);
+  api.use('/pre-assessments', preAssessmentsRouter);
   api.use('/applications', applicationsRouter);
   api.use('/credit-limits', creditLimitsRouter);
   api.use('/limit-reviews', reviewsRouter);
