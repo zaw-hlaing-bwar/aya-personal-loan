@@ -1,6 +1,5 @@
-import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { api, errorText } from '../lib/api';
+import { api } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { dateTime, label, mmk } from '../lib/format';
 import { useAsync } from '../lib/useAsync';
@@ -16,33 +15,9 @@ export function ProductConfigPage() {
     () => api.get<{ version: number; status: string; maker: { name: string }; checker: { name: string }; createdAt: string }[]>('/config/product/versions'),
     [],
   );
-  const [editing, setEditing] = useState<string | null>(null);
-  const [comment, setComment] = useState('');
-  const [error, setError] = useState<string | null>(null);
-  const [done, setDone] = useState<string | null>(null);
-
   if (active.loading) return <Loading />;
   if (!active.data) return <Alert>{active.error}</Alert>;
   const p = active.data.params;
-
-  const propose = async () => {
-    setError(null);
-    let payload: unknown;
-    try {
-      payload = JSON.parse(editing!);
-    } catch (e) {
-      setError(`Not valid JSON: ${(e as Error).message}`);
-      return;
-    }
-    try {
-      const cr = await api.post<{ requestNumber: string }>('/change-requests', { entityType: 'PRODUCT_CONFIG', action: 'UPDATE', payload, comment });
-      setDone(`Change request ${cr.requestNumber} created. It takes effect after another user approves it.`);
-      setEditing(null);
-      setComment('');
-    } catch (e) {
-      setError(errorText(e));
-    }
-  };
 
   return (
     <>
@@ -51,28 +26,8 @@ export function ProductConfigPage() {
           <h1>Product and credit policy</h1>
           <div className="muted">Active version v{active.data.version}. Every change needs a maker and a different checker.</div>
         </div>
-        {hasRole('RISK_ADMIN') && !editing && (
-          <button className="primary" onClick={() => { setEditing(JSON.stringify(p, null, 2)); setDone(null); }}>Propose a change</button>
-        )}
+        {hasRole('RISK_ADMIN') && <Link className="btn primary" to="/config/product/edit">Change settings</Link>}
       </div>
-      <Alert tone="ok">{done && <>{done} <Link to="/config/change-requests">View change requests →</Link></>}</Alert>
-
-      {editing !== null && (
-        <Card title="Propose a change (full configuration as JSON)">
-          <Alert>{error}</Alert>
-          <p className="small muted">Edit the values and submit. The server checks the whole configuration (for example, tier ordering, at least one guarantor, grade cutoffs) before accepting the request.</p>
-          <textarea className="code" value={editing} onChange={(e) => setEditing(e.target.value)} spellCheck={false} />
-          <label className="field" style={{ marginTop: 10 }}>
-            Reason for change
-            <input value={comment} onChange={(e) => setComment(e.target.value)} />
-          </label>
-          <div className="actions" style={{ marginTop: 12 }}>
-            <button className="primary" onClick={propose}>Submit for approval</button>
-            <button onClick={() => setEditing(null)}>Cancel</button>
-          </div>
-        </Card>
-      )}
-
       <div className="grid cols-2">
         <Card title="Limits">
           <KV rows={[

@@ -189,7 +189,7 @@ Still open, not blocking: which sanctions/AML tool to integrate with (mocked for
 | 2. Decision engine (enrichment, rules, expert scorecard, limit/DBR, recommendation) | Done |
 | 3. Step-by-step approval with maker-checker | Done |
 | 4. Offer → limit saved in the database | Done |
-| 5. Configuration with maker-checker and versioning | Done (edited as JSON with server-side validation; form-based editors later) |
+| 5. Configuration with maker-checker and versioning | Done: form-based settings editor (all sections, rule builder on a catalogue of data fields, live server checks with errors and warnings, draft kept in the browser, before/after view for the checker, **impact preview** that replays recent applications through current vs proposed settings for maker and checker); JSON editing kept as a fallback |
 | 6. Lifecycle & MIS | Done: expiry job, freeze/unfreeze/cancel, **periodic review** (auto-freeze, maker-checker decisions), **renewal**, dashboard lifecycle figures. Not yet: performance data mart |
 | 7. Real integrations & UAT | Not started (core banking, AML screening, SSO, object storage) |
 

@@ -16,6 +16,7 @@ import { ProductConfig } from '../../models/ProductConfig.js';
 import { hasRole } from '../../middleware/auth.js';
 import { audit } from '../audit/audit.service.js';
 import { getActiveConfig } from '../config/config.service.js';
+import { checkProposal } from '../config/proposalChecks.js';
 import { EMPLOYER_TIERS, productParamsSchema } from '../config/productConfig.schema.js';
 
 const employerFields = z.object({
@@ -49,18 +50,22 @@ interface Prepared {
   payload: unknown;
   before?: unknown;
   summary: string;
+  warnings?: { path: string; message: string }[];
 }
 
 async function prepare(entityType: ChangeEntityType, action: ChangeAction, targetId: string | undefined, payload: unknown): Promise<Prepared> {
   if (entityType === 'PRODUCT_CONFIG') {
     if (action !== 'UPDATE') throw badRequest('Product configuration only supports UPDATE');
     const active = await getActiveConfig();
-    const params = parse(productParamsSchema, payload);
+    const check = checkProposal(payload);
+    if (!check.params) throw badRequest('Validation failed', check.errors, 'VALIDATION_ERROR');
+    const params = check.params;
     return {
       targetId: active.id,
       payload: { baseVersion: active.version, params },
       before: { version: active.version, params: active.params },
       summary: `Product configuration v${active.version} → v${active.version + 1}`,
+      warnings: check.warnings,
     };
   }
 
@@ -119,6 +124,7 @@ export async function createChangeRequest(actor: Actor, input: z.infer<typeof cr
     payload: prepared.payload,
     before: prepared.before,
     summary: prepared.summary,
+    warnings: prepared.warnings ?? [],
     maker: actorRef(actor),
     makerComment: input.comment,
   });

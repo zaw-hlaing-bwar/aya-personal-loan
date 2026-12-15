@@ -290,6 +290,7 @@ export interface ChangeRequest {
   payload: unknown;
   before?: unknown;
   summary: string;
+  warnings?: { path: string; message: string }[];
   status: string;
   maker: Actor;
   makerComment?: string;

@@ -15,6 +15,8 @@ const changeRequestSchema = new Schema(
     /** Snapshot of the target before the change, for the checker to compare. */
     before: { type: Schema.Types.Mixed },
     summary: String,
+    /** Checks that passed with a caution when the request was raised (product configuration). */
+    warnings: [{ _id: false, path: String, message: String }],
     status: { type: String, enum: ['PENDING', 'APPROVED', 'REJECTED', 'CANCELLED'], default: 'PENDING', index: true },
     maker: { userId: String, name: String },
     makerComment: String,

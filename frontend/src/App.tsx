@@ -8,6 +8,7 @@ import { NewApplicationPage } from './pages/NewApplicationPage';
 import { ApplicationDetailPage } from './pages/ApplicationDetailPage';
 import { CreditLimitsPage } from './pages/CreditLimitsPage';
 import { ProductConfigPage } from './pages/ProductConfigPage';
+import { ProductConfigEditPage } from './pages/ProductConfigEditPage';
 import { EmployersPage } from './pages/EmployersPage';
 import { NegativeListPage } from './pages/NegativeListPage';
 import { ChangeRequestsPage } from './pages/ChangeRequestsPage';
@@ -31,6 +32,7 @@ function Routed() {
         <Route path="limits" element={<CreditLimitsPage />} />
         <Route path="reviews" element={<LimitReviewsPage />} />
         <Route path="config/product" element={<ProductConfigPage />} />
+        <Route path="config/product/edit" element={<ProductConfigEditPage />} />
         <Route path="config/employers" element={<EmployersPage />} />
         <Route path="config/negative-list" element={<NegativeListPage />} />
         <Route path="config/change-requests" element={<ChangeRequestsPage />} />

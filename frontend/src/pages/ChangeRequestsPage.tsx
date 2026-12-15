@@ -5,24 +5,9 @@ import { dateTime, label } from '../lib/format';
 import { useAsync } from '../lib/useAsync';
 import { Alert, Badge, Card, KV, Loading, Modal } from '../components/ui';
 import type { ChangeRequest } from '../lib/types';
-
-/** Flattens nested objects to "a.b.c" → value, for showing what changed. */
-function flatten(v: unknown, prefix = '', out: Record<string, string> = {}) {
-  if (v && typeof v === 'object' && !Array.isArray(v)) {
-    for (const [k, x] of Object.entries(v)) flatten(x, prefix ? `${prefix}.${k}` : k, out);
-  } else if (Array.isArray(v) && v.some((x) => x && typeof x === 'object')) {
-    v.forEach((x, i) => flatten(x, `${prefix}[${i}]`, out));
-  } else out[prefix] = JSON.stringify(v);
-  return out;
-}
-
-function diff(before: unknown, after: unknown) {
-  const a = flatten(before);
-  const b = flatten(after);
-  return [...new Set([...Object.keys(a), ...Object.keys(b)])]
-    .filter((k) => a[k] !== b[k] && !['_id', '__v', 'createdAt', 'updatedAt'].includes(k))
-    .map((k) => ({ path: k, before: a[k], after: b[k] }));
-}
+import { diff } from '../lib/diff';
+import { ChangeTable } from '../components/config/ChangeTable';
+import { ImpactPanel } from '../components/config/ImpactPanel';
 
 export function ChangeRequestsPage() {
   const { user, hasRole } = useAuth();
@@ -97,17 +82,20 @@ export function ChangeRequestsPage() {
             ...(open.checker ? [['Checker', `${open.checker.name} · ${dateTime(open.decidedAt)}`] as [string, string], ['Checker comment', open.checkerComment || '—'] as [string, string]] : []),
           ]} />
           <h3>{changes ? `What changes (${changes.length})` : 'Details'}</h3>
-          {changes ? (
-            changes.length === 0 ? <p className="muted">No differences.</p> : (
-              <table>
-                <thead><tr><th>Field</th><th>Before</th><th>After</th></tr></thead>
-                <tbody>{changes.map((c) => (
-                  <tr key={c.path}><td className="mono small">{c.path}</td><td className="mono small" style={{ color: 'var(--bad)' }}>{c.before ?? '—'}</td><td className="mono small" style={{ color: 'var(--ok)' }}>{c.after ?? '—'}</td></tr>
-                ))}</tbody>
-              </table>
-            )
-          ) : (
+          {open.warnings && open.warnings.length > 0 && (
+            <Alert tone="warn">
+              <b>Warnings raised when this was proposed:</b>
+              <ul className="tight">{open.warnings.map((w, i) => <li key={i}>{w.message}</li>)}</ul>
+            </Alert>
+          )}
+          {changes ? <ChangeTable changes={changes} /> : (
             <pre className="mono" style={{ background: '#f6f8fa', padding: 10, borderRadius: 6, overflow: 'auto' }}>{JSON.stringify(open.payload, null, 2)}</pre>
+          )}
+          {open.status === 'PENDING' && open.entityType === 'PRODUCT_CONFIG' && (
+            <details className="impact-details">
+              <summary>Impact preview: how would these settings have decided recent applications?</summary>
+              <ImpactPanel params={(open.payload as { params: unknown }).params} compact />
+            </details>
           )}
           {open.status === 'PENDING' && (
             <>

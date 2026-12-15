@@ -47,6 +47,29 @@ async function resolveEmployer(
   };
 }
 
+/** Why a guarantor is not eligible (empty = eligible). Pure, so impact previews can re-check stored data. */
+export function guarantorReasons(
+  g: Pick<GuarantorCheck, 'age' | 'monthlyIncome' | 'negativeListHit' | 'sanctionsHit' | 'activeGuarantees' | 'cbsCurrentDpd' | 'cbsHasWrittenOff'> & { isApplicant: boolean },
+  p: ProductParams,
+): string[] {
+  const reasons: string[] = [];
+  if (g.age < p.guarantor.minAge || g.age > p.guarantor.maxAge) {
+    reasons.push(`Age ${g.age} outside ${p.guarantor.minAge}–${p.guarantor.maxAge}`);
+  }
+  if (g.monthlyIncome < p.guarantor.minMonthlyIncome) {
+    reasons.push(`Income below ${p.guarantor.minMonthlyIncome.toLocaleString()}`);
+  }
+  if (g.negativeListHit) reasons.push('On internal negative list');
+  if (g.sanctionsHit) reasons.push('Sanctions / watchlist match');
+  if (g.activeGuarantees >= p.guarantor.maxActiveGuarantees) {
+    reasons.push(`Already guarantees ${g.activeGuarantees} live application(s) (max ${p.guarantor.maxActiveGuarantees})`);
+  }
+  if ((g.cbsCurrentDpd ?? 0) > 0) reasons.push(`Currently ${g.cbsCurrentDpd} days overdue at the bank`);
+  if (g.cbsHasWrittenOff) reasons.push('Has a written-off facility at the bank');
+  if (g.isApplicant) reasons.push('Guarantor cannot be the applicant');
+  return reasons;
+}
+
 export async function checkGuarantor(
   app: ApplicationDocument,
   g: ApplicationDocument['guarantors'][number],
@@ -66,21 +89,19 @@ export async function checkGuarantor(
   ]);
   const f = deriveFeatures(gCbs, now);
   const age = ageOn(g.dateOfBirth, now);
-  const reasons: string[] = [];
-  if (age < p.guarantor.minAge || age > p.guarantor.maxAge) {
-    reasons.push(`Age ${age} outside ${p.guarantor.minAge}–${p.guarantor.maxAge}`);
-  }
-  if (g.monthlyIncome < p.guarantor.minMonthlyIncome) {
-    reasons.push(`Income below ${p.guarantor.minMonthlyIncome.toLocaleString()}`);
-  }
-  if (screening.negativeListHit) reasons.push('On internal negative list');
-  if (screening.sanctionsHit) reasons.push('Sanctions / watchlist match');
-  if (activeGuarantees >= p.guarantor.maxActiveGuarantees) {
-    reasons.push(`Already guarantees ${activeGuarantees} live application(s) (max ${p.guarantor.maxActiveGuarantees})`);
-  }
-  if ((f.currentDpd ?? 0) > 0) reasons.push(`Currently ${f.currentDpd} days overdue at the bank`);
-  if (f.hasWrittenOff) reasons.push('Has a written-off facility at the bank');
-  if (g.nrc === app.applicant.nrc) reasons.push('Guarantor cannot be the applicant');
+  const reasons = guarantorReasons(
+    {
+      age,
+      monthlyIncome: g.monthlyIncome,
+      negativeListHit: screening.negativeListHit,
+      sanctionsHit: screening.sanctionsHit,
+      activeGuarantees,
+      cbsCurrentDpd: f.currentDpd,
+      cbsHasWrittenOff: f.hasWrittenOff,
+      isApplicant: g.nrc === app.applicant.nrc,
+    },
+    p,
+  );
 
   return {
     guarantorId: String(g._id),

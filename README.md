@@ -76,6 +76,8 @@ Use these NRCs on the *New application* screen (**Look up** prefills the form). 
 
 Everything in the credit policy is configurable and versioned: limits, segment caps, DBR caps, haircuts, pricing, guarantor rules, document checklist, policy rules, scorecard, decision matrix and approval tiers and steps. A risk admin proposes a change. A **different** risk admin or the head of credit approves it, and only then does it take effect as a new version. Each assessment records the configuration version it used. Employer master and negative-list changes follow the same flow.
 
+Risk admins edit the settings in forms (*Product & policy → Change settings*). The server checks the draft as they type. The **Impact preview** tab replays recently assessed applications through the current and the proposed settings, and shows which decisions, grades, limits and approval tiers would change. The checker can run the same preview before approving.
+
 Starting values are placeholders in [`defaultProductConfig.ts`](backend/src/modules/config/defaultProductConfig.ts) for the Risk team to replace.
 
 ## Code map
@@ -91,7 +93,7 @@ backend/src/
   modules/creditLimits/             offer acceptance, limit save, freeze/cancel, expiry job, renewal
   modules/reviews/                  periodic review: pure decision engine + maker-checker service
   modules/changeRequests/           maker-checker for configuration and master data
-  modules/config/                   product configuration schema (zod) and defaults
+  modules/config/                   product configuration schema (zod), defaults, data-field catalogue, proposal checks, impact preview
   models/                           Mongoose models
 frontend/src/
   pages/, components/application/   staff portal
