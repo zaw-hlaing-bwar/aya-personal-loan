@@ -5,7 +5,7 @@ import { CreditLimit } from '../../models/CreditLimit.js';
 import { Employer } from '../../models/Employer.js';
 import type { ActiveConfig } from '../config/config.service.js';
 import type { ProductParams, Segment } from '../config/productConfig.schema.js';
-import { coreBanking } from '../corebanking/mockCoreBanking.js';
+import { coreBanking } from '../corebanking/index.js';
 import type { CbsCustomer } from '../corebanking/types.js';
 import { screenPerson } from '../screening/screening.service.js';
 import { EligibilityInput, fullMonthsBetween } from './eligibility.js';

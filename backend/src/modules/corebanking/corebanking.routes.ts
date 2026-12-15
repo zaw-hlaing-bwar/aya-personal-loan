@@ -1,14 +1,15 @@
 import { Router } from 'express';
 import { nrcSchema, parse } from '../../common/validate.js';
 import { notFound } from '../../common/errors.js';
-import { coreBanking } from './mockCoreBanking.js';
+import { coreBanking } from './index.js';
+import { coreBanking as mockCoreBanking } from './mockCoreBanking.js';
 import { deriveFeatures } from '../assessment/features.js';
 
 export const coreBankingRouter = Router();
 
-/** Dummy customers available in the mock core banking system (for demos and testing). */
+/** Dummy customers available in the mock core banking system (for demos and testing). None when real data is in use. */
 coreBankingRouter.get('/scenarios', (_req, res) => {
-  res.json(coreBanking.listScenarios());
+  res.json(coreBanking === mockCoreBanking ? mockCoreBanking.listScenarios() : []);
 });
 
 /** Looks up a customer by NRC to prefill the application form. */

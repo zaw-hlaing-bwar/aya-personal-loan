@@ -17,6 +17,8 @@ export default defineConfig({
       MONGO_URL: mongoUrl,
       UPLOAD_DIR: path.join(os.tmpdir(), 'los-test-uploads'),
       JWT_SECRET: 'test-secret',
+      // Tests always run on the mock, whatever backend/.env selects: they must never read the AYAPay database.
+      CORE_BANKING: 'mock',
     },
   },
 });

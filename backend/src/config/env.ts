@@ -13,7 +13,13 @@ export const env = {
   uploadDir: path.resolve(process.env.UPLOAD_DIR ?? 'uploads'),
   maxUploadBytes: Number(process.env.MAX_UPLOAD_BYTES ?? 10 * 1024 * 1024),
   corsOrigin: process.env.CORS_ORIGIN ?? 'http://localhost:5173',
+  /** mock (default) or ayapay: customer data read from the AYAPay wallet database at AYA_MONGO_URL. */
+  coreBanking: process.env.CORE_BANKING ?? 'mock',
+  ayaMongoUrl: process.env.AYA_MONGO_URL,
 };
+
+if (!['mock', 'ayapay'].includes(env.coreBanking)) throw new Error('CORE_BANKING must be mock or ayapay');
+if (env.coreBanking === 'ayapay' && !env.ayaMongoUrl) throw new Error('AYA_MONGO_URL must be set when CORE_BANKING=ayapay');
 
 if (isProd && env.jwtSecret === DEV_SECRET) {
   throw new Error('JWT_SECRET must be set in production');

@@ -18,7 +18,7 @@ import { PreAssessment } from '../../models/PreAssessment.js';
 import { hasRole } from '../../middleware/auth.js';
 import { audit } from '../audit/audit.service.js';
 import { getActiveConfig } from '../config/config.service.js';
-import { coreBanking } from '../corebanking/mockCoreBanking.js';
+import { coreBanking } from '../corebanking/index.js';
 import { storage } from '../documents/storage.js';
 import { assessApplication, buildChecklist, currentSegment } from '../assessment/assessment.service.js';
 import type { Segment } from '../config/productConfig.schema.js';

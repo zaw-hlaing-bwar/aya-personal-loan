@@ -24,6 +24,8 @@ npm test            # engine unit tests + end-to-end API tests (each run uses it
 
 Configuration lives in `backend/.env` (copy `backend/.env.example`).
 
+Customer data comes from a built-in mock by default. Set `CORE_BANKING=ayapay` and `AYA_MONGO_URL` to read real customers, wallets and transactions from the AYAPay wallet database instead (read-only; the app keeps its own data in `MONGO_URL`). Tests always use the mock.
+
 ### Demo users (password `Password123`)
 
 | User | Role | Does |
