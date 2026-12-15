@@ -17,6 +17,7 @@ nvm use             # switches this shell to Node 24 (from .nvmrc)
 cp backend/.env.example backend/.env   # then set JWT_SECRET to a long random string
 npm install
 npm run seed        # demo users, employer master, product configuration v1
+npm run demo        # optional: sample applications, limits, reviews and a pending change (empty database only)
 npm run dev         # API on :4000, web on http://localhost:5173
 npm test            # engine unit tests + end-to-end API tests (uses database personal_loan_los_test)
 ```
