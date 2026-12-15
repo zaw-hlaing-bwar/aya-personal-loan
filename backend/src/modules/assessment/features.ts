@@ -1,0 +1,115 @@
+import type { CbsCustomer } from '../corebanking/types.js';
+
+/** Behavioural features derived from core banking data. null = not available (e.g. new-to-bank). */
+export interface CbsFeatures {
+  isExistingCustomer: boolean;
+  customerId: string | null;
+  relationshipMonths: number | null;
+  /** Complete calendar months of account history available (max 6 used). */
+  monthsOfHistory: number;
+  avgMonthlyInflow: number | null;
+  salaryMonths6: number | null;
+  avgSalary: number | null;
+  salaryRegularity: number | null;
+  avgMonthEndBalance: number | null;
+  balanceVolatility: number | null;
+  internalOutstanding: number;
+  internalMonthlyObligations: number;
+  activeFacilityCount: number;
+  currentDpd: number | null;
+  maxDpd12m: number | null;
+  hasWrittenOff: boolean | null;
+  payrollEmployerCode: string | null;
+}
+
+const LOOKBACK = 6;
+
+function monthsBetween(from: Date, to: Date): number {
+  return (to.getFullYear() - from.getFullYear()) * 12 + (to.getMonth() - from.getMonth());
+}
+
+const monthKey = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+
+export function deriveFeatures(cbs: CbsCustomer | null, now: Date): CbsFeatures {
+  if (!cbs) {
+    return {
+      isExistingCustomer: false,
+      customerId: null,
+      relationshipMonths: null,
+      monthsOfHistory: 0,
+      avgMonthlyInflow: null,
+      salaryMonths6: null,
+      avgSalary: null,
+      salaryRegularity: null,
+      avgMonthEndBalance: null,
+      balanceVolatility: null,
+      internalOutstanding: 0,
+      internalMonthlyObligations: 0,
+      activeFacilityCount: 0,
+      currentDpd: null,
+      maxDpd12m: null,
+      hasWrittenOff: null,
+      payrollEmployerCode: null,
+    };
+  }
+
+  // The last LOOKBACK complete calendar months (the current month is incomplete).
+  const window: string[] = [];
+  for (let i = LOOKBACK; i >= 1; i--) window.push(monthKey(new Date(now.getFullYear(), now.getMonth() - i, 1)));
+
+  const inflowByMonth = new Map<string, number>();
+  const salaryByMonth = new Map<string, number>();
+  const balanceByMonth = new Map<string, number>();
+  const monthsSeen = new Set<string>();
+
+  for (const acc of cbs.accounts) {
+    for (const b of acc.monthEndBalances) {
+      if (!window.includes(b.month)) continue;
+      monthsSeen.add(b.month);
+      balanceByMonth.set(b.month, (balanceByMonth.get(b.month) ?? 0) + b.balance);
+    }
+    for (const t of acc.transactions) {
+      const m = t.date.slice(0, 7);
+      if (!window.includes(m) || t.direction !== 'CR') continue;
+      inflowByMonth.set(m, (inflowByMonth.get(m) ?? 0) + t.amount);
+      if (t.category === 'SALARY') salaryByMonth.set(m, (salaryByMonth.get(m) ?? 0) + t.amount);
+    }
+  }
+
+  const history = window.filter((m) => monthsSeen.has(m));
+  const n = history.length;
+  const sum = (xs: number[]) => xs.reduce((a, b) => a + b, 0);
+
+  const inflows = history.map((m) => inflowByMonth.get(m) ?? 0);
+  const salaries = [...salaryByMonth.values()];
+  const balances = history.map((m) => balanceByMonth.get(m) ?? 0);
+
+  let volatility: number | null = null;
+  if (n >= 2) {
+    const mean = sum(balances) / n;
+    const sd = Math.sqrt(sum(balances.map((b) => (b - mean) ** 2)) / n);
+    volatility = mean > 0 ? Math.round((sd / mean) * 1000) / 1000 : 1;
+  }
+
+  const active = cbs.facilities.filter((f) => f.status === 'ACTIVE');
+
+  return {
+    isExistingCustomer: true,
+    customerId: cbs.customerId,
+    relationshipMonths: Math.max(0, monthsBetween(new Date(cbs.customerSince), now)),
+    monthsOfHistory: n,
+    avgMonthlyInflow: n ? Math.round(sum(inflows) / n) : null,
+    salaryMonths6: salaryByMonth.size,
+    avgSalary: salaries.length ? Math.round(sum(salaries) / salaries.length) : null,
+    salaryRegularity: n ? Math.round((salaryByMonth.size / LOOKBACK) * 100) / 100 : null,
+    avgMonthEndBalance: n ? Math.round(sum(balances) / n) : null,
+    balanceVolatility: volatility,
+    internalOutstanding: sum(active.map((f) => f.outstanding)),
+    internalMonthlyObligations: sum(active.map((f) => f.monthlyInstalment)),
+    activeFacilityCount: active.length,
+    currentDpd: Math.max(0, ...active.map((f) => f.currentDpd)),
+    maxDpd12m: Math.max(0, ...cbs.facilities.map((f) => f.maxDpd12m)),
+    hasWrittenOff: cbs.facilities.some((f) => f.status === 'WRITTEN_OFF'),
+    payrollEmployerCode: cbs.payroll?.employerCode ?? null,
+  };
+}

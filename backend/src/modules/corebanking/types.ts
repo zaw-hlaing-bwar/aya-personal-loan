@@ -1,0 +1,47 @@
+export type TxnCategory = 'SALARY' | 'TRANSFER_IN' | 'CASH_DEPOSIT' | 'TRANSFER_OUT' | 'CASH_WITHDRAWAL' | 'BILL' | 'LOAN_REPAYMENT';
+
+export interface CbsTransaction {
+  date: string; // ISO date
+  amount: number;
+  direction: 'CR' | 'DR';
+  category: TxnCategory;
+  description: string;
+}
+
+export interface CbsAccount {
+  accountNo: string;
+  type: 'SAVINGS' | 'CURRENT';
+  openedAt: string;
+  currentBalance: number;
+  /** Month-end balance per calendar month, oldest first. Format YYYY-MM. */
+  monthEndBalances: { month: string; balance: number }[];
+  transactions: CbsTransaction[];
+}
+
+export interface CbsFacility {
+  facilityId: string;
+  type: 'LOAN' | 'CARD' | 'OVERDRAFT';
+  limit: number;
+  outstanding: number;
+  monthlyInstalment: number;
+  currentDpd: number;
+  maxDpd12m: number;
+  status: 'ACTIVE' | 'CLOSED' | 'WRITTEN_OFF';
+}
+
+export interface CbsCustomer {
+  customerId: string;
+  fullName: string;
+  nrc: string;
+  dateOfBirth: string;
+  phone: string;
+  customerSince: string;
+  /** Set when salary is paid into this bank by an employer under a payroll agreement. */
+  payroll?: { employerCode: string; employerName: string };
+  accounts: CbsAccount[];
+  facilities: CbsFacility[];
+}
+
+export interface CoreBankingAdapter {
+  findCustomerByNrc(nrc: string): Promise<CbsCustomer | null>;
+}
