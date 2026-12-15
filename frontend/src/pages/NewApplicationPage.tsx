@@ -2,10 +2,20 @@ import { FormEvent, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { api, errorText } from '../lib/api';
 import { Alert, Card } from '../components/ui';
-import { ApplicantForm, emptyApplicant, fromPreAssessment, toPayload } from '../components/ApplicantForm';
+import { ApplicantForm, ApplicantFormValue, emptyApplicant, toPayload } from '../components/ApplicantForm';
 import type { Application, PreAssessment } from '../lib/types';
 import { mmk } from '../lib/format';
 import { useT } from '../lib/i18n';
+
+/** The form prefilled from a pre-assessment, asking for the top of its indicative range. */
+function fromPreAssessment(pre: PreAssessment): ApplicantFormValue {
+  const empty = emptyApplicant();
+  return {
+    ...empty,
+    applicant: { ...empty.applicant, ...pre.applicant, employment: { ...empty.applicant.employment, ...pre.applicant.employment } },
+    requestedLimit: pre.indicativeRange?.max ?? 0,
+  };
+}
 
 export function NewApplicationPage() {
   const nav = useNavigate();
@@ -21,7 +31,7 @@ export function NewApplicationPage() {
     setBusy(true);
     setError(null);
     try {
-      const app = await api.post<Application>('/applications', { ...toPayload(value), preAssessmentId: pre?._id });
+      const app = await api.post<Application>('/applications', { ...toPayload(value), preAssessmentId: pre?._id, tenorMonths: pre?.tenorMonths });
       nav(`/applications/${app._id}`);
     } catch (err) {
       setError(errorText(err));

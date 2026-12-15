@@ -14,13 +14,16 @@ const preAssessmentSchema = new Schema(
     consent: { given: { type: Boolean, required: true }, at: { type: Date, required: true } },
     /** The customer details as entered (the applicant fields the check uses). */
     applicant: { type: Schema.Types.Mixed, required: true },
+    tenorMonths: { type: Number, required: true },
     outcome: { type: String, enum: PRE_ASSESSMENT_OUTCOMES, required: true },
     /** Absent when not eligible. */
     indicativeRange: { min: Number, max: Number },
     /** What caps the upper end of the range, e.g. affordability. */
     limitedBy: String,
-    reasons: [{ _id: false, code: String, message: String }],
-    assumptions: [String],
+    /** Reject codes with the customer message (English and Myanmar), or the engine's reasons for a referral. */
+    reasons: [{ _id: false, code: String, message: String, messageMy: String }],
+    /** Policy rules left for the formal application (documents, guarantors), by description. */
+    deferredChecks: [String],
     configVersion: Number,
     /** Full engine output, so the result can be explained and reproduced. Absent when the check stopped early. */
     assessment: { type: Schema.Types.Mixed },

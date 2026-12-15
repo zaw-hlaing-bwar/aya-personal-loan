@@ -8,6 +8,7 @@ import { nextNumber } from '../../models/Counter.js';
 import { PreAssessment, PreAssessmentOutcome } from '../../models/PreAssessment.js';
 import { audit } from '../audit/audit.service.js';
 import { getActiveConfig } from '../config/config.service.js';
+import type { ProductParams } from '../config/productConfig.schema.js';
 import { buildAssessmentInput } from '../assessment/assessment.service.js';
 import { Assessment, GuarantorCheck, Recommendation, runAssessment } from '../assessment/engine.js';
 import { applicantSchema, existingBusinessReason, validateEmployer } from '../applications/applications.service.js';
@@ -16,16 +17,22 @@ export const runPreAssessmentSchema = z.object({
   consent: z.literal(true, { error: 'The customer must consent before bank data is checked' }),
   // Only what the check needs; the rest of the application is collected at the formal application.
   applicant: applicantSchema.pick({
-    fullName: true, nrc: true, dateOfBirth: true, phone: true, residenceYears: true, dependents: true,
-    employment: true, declaredMonthlyIncome: true, declaredMonthlyObligations: true,
+    fullName: true, nrc: true, dateOfBirth: true, phone: true, residenceYears: true, employment: true,
+    payrollAccountNo: true, mobileRegisteredOwnName: true, declaredMonthlyIncome: true, declaredMonthlyObligations: true,
   }),
+  // The allowed range is rule E09, so that the customer gets its message.
+  tenorMonths: z.number().int().min(1).max(120),
 });
 
 const OUTCOME: Record<Recommendation, PreAssessmentOutcome> = { APPROVE: 'ELIGIBLE', REFER: 'REFER', DECLINE: 'NOT_ELIGIBLE' };
 
+/** Data that exists only once a formal application is made: uploaded documents and guarantors. */
+const isDeferredFact = (fact: string) => fact.startsWith('documents.') || fact.startsWith('guarantor.');
+const isDeferred = (r: ProductParams['rules'][number]) => isDeferredFact(r.fact) || (r.when ?? []).some((c) => isDeferredFact(c.fact));
+
 /**
- * Guarantors are always required, but are nominated at the formal application. The check assumes the
- * minimum number will be eligible; the formal application verifies them.
+ * Guarantors are nominated at the formal application. The scorecard assumes the minimum number
+ * will be eligible, as every formal application must have them.
  */
 const pendingGuarantor = (i: number): GuarantorCheck => ({
   guarantorId: `pending-${i + 1}`, fullName: 'To be nominated at formal application', nrc: '', age: 0, monthlyIncome: 0,
@@ -39,9 +46,17 @@ function limitedBy(a: Assessment): string | undefined {
   return a.limit.constraints.find((c) => c.code === code)?.label;
 }
 
+/** Knock-outs carry the customer message of their reject code; referrals and grade declines the engine's reason. */
+function reasonsOf(a: Assessment): { code: string; message: string; messageMy?: string }[] {
+  return a.eligibility.eligible
+    ? a.reasons
+    : a.eligibility.messages.map((m) => ({ code: m.rejectCode, message: m.en, messageMy: m.my }));
+}
+
 /**
- * Indicative eligibility before a formal application: the same policy rules, scorecard and limit
+ * Indicative eligibility before a formal application: the same policy rules, scorecard and amount
  * calculation as an application, on the customer's declared details plus core banking data.
+ * Rules on documents and guarantors are left for the formal application.
  * Nothing is created except the pre-assessment record.
  */
 export async function runPreAssessment(actor: Actor, input: z.infer<typeof runPreAssessmentSchema>, now = new Date()) {
@@ -52,19 +67,23 @@ export async function runPreAssessment(actor: Actor, input: z.infer<typeof runPr
 
   let assessment: Assessment | undefined;
   let outcome: PreAssessmentOutcome;
-  let reasons: { code: string; message: string }[];
+  let reasons: ReturnType<typeof reasonsOf>;
+  let deferredChecks: string[] = [];
   const blocked = await existingBusinessReason(input.applicant.nrc);
   if (blocked) {
     outcome = 'NOT_ELIGIBLE';
     reasons = [{ code: 'EXISTING_BUSINESS', message: blocked }];
   } else {
     // An unsaved application lets the check gather exactly the data a formal application would.
-    const draft = new Application({ applicant: input.applicant, requestedLimit: p.limits.maxLimit, guarantors: [] });
+    const draft = new Application({
+      applicant: input.applicant, requestedLimit: p.limits.maxLimit, tenorMonths: input.tenorMonths, guarantors: [],
+    });
     const engineInput = await buildAssessmentInput(draft, cfg, now);
     engineInput.guarantors = Array.from({ length: p.guarantor.minCount }, (_, i) => pendingGuarantor(i));
-    assessment = runAssessment(engineInput, p);
+    deferredChecks = p.rules.filter((r) => r.enabled && isDeferred(r)).map((r) => r.description);
+    assessment = runAssessment(engineInput, { ...p, rules: p.rules.filter((r) => !isDeferred(r)) });
     outcome = OUTCOME[assessment.recommendation];
-    reasons = assessment.reasons;
+    reasons = reasonsOf(assessment);
   }
 
   const eligible = outcome !== 'NOT_ELIGIBLE' && assessment !== undefined;
@@ -73,16 +92,12 @@ export async function runPreAssessment(actor: Actor, input: z.infer<typeof runPr
     createdBy: { ...actorRef(actor), branchCode: actor.branchCode },
     consent: { given: true, at: now },
     applicant: input.applicant,
+    tenorMonths: input.tenorMonths,
     outcome,
-    indicativeRange: eligible ? { min: p.limits.minLimit, max: assessment!.limit.finalLimit } : undefined,
+    indicativeRange: eligible ? { min: p.limits.minLimit, max: assessment!.limit.eligibleAmount } : undefined,
     limitedBy: eligible ? limitedBy(assessment!) : undefined,
     reasons,
-    assumptions: assessment
-      ? [
-          `Assumes ${p.guarantor.minCount} eligible guarantor(s) will be nominated; they are checked at the formal application.`,
-          'Income is as declared; documents are checked at the formal application.',
-        ]
-      : [],
+    deferredChecks,
     configVersion: cfg.version,
     assessment,
   });

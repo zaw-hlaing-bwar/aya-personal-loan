@@ -440,12 +440,16 @@ export interface PreAssessment {
   /** The applicant fields the check used. */
   applicant: Pick<
     Applicant,
-    'fullName' | 'nrc' | 'dateOfBirth' | 'phone' | 'residenceYears' | 'dependents' | 'employment' | 'declaredMonthlyIncome' | 'declaredMonthlyObligations'
+    | 'fullName' | 'nrc' | 'dateOfBirth' | 'phone' | 'residenceYears' | 'employment'
+    | 'payrollAccountNo' | 'mobileRegisteredOwnName' | 'declaredMonthlyIncome' | 'declaredMonthlyObligations'
   >;
+  tenorMonths: number;
   outcome: 'ELIGIBLE' | 'REFER' | 'NOT_ELIGIBLE';
   indicativeRange?: { min: number; max: number };
   limitedBy?: string;
-  reasons: { code: string; message: string }[];
-  assumptions: string[];
+  /** Reject codes with the customer message, or the engine's reasons for a referral. */
+  reasons: { code: string; message: string; messageMy?: string }[];
+  /** Policy rules left for the formal application (documents, guarantors). */
+  deferredChecks: string[];
   applicationId?: string;
 }

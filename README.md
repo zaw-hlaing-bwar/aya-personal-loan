@@ -73,6 +73,15 @@ Use these NRCs on the *New application* screen (**Look up** prefills the form). 
    - On acceptance the old limit becomes `RENEWED`, and the new limit carries over the amount already drawn.
 8. **Reports** (*Portfolio → Reports*): the live book by segment, grade, branch and employer tier; how much of each limit is used; applications and approval rate by month; decline reasons; review outcomes; a trend line from a daily snapshot; CSV downloads (audited). Branch staff see their own branch only.
 
+## Pre-assessment
+
+*Origination → Pre-assessment* gives a customer an indicative answer before a formal application. A branch officer enters the customer's own details (identity, job, payroll account, salary, existing payments, tenor) and records the customer's consent to check their records at the bank.
+
+- It runs the same policy rules, scorecard and amount calculation as an application, on those details plus core banking data. Rules that need documents or guarantors (the HR letter, the document list, the guarantor) are not run: the result lists them as still to be checked.
+- The result is **Eligible to proceed**, **Refer for review** or **Not eligible at this stage**, with an indicative amount range (product minimum up to the calculated eligible amount) and the reasons. Knock-outs show the customer message of their reject code, in English or Myanmar.
+- It is not a credit decision: nothing goes for approval, and no application is created. Each check is saved (`preassessments`) with its inputs, result and configuration version, and written to the audit log.
+- **Start formal application** opens the new application form prefilled. The application records which pre-assessment it came from, and the pre-assessment links to the application.
+
 ## Myanmar language
 
 - Use the **English / မြန်မာ** switch at the bottom of the menu (or on the login page). The choice is remembered in the browser.
@@ -96,6 +105,7 @@ backend/src/
   modules/corebanking/              CoreBankingAdapter interface + MOCK adapter with dummy data
   modules/screening/                negative list + MOCK sanctions screening
   modules/applications/             intake, guarantors, documents, submission
+  modules/preAssessments/           indicative eligibility check before a formal application (no application is created)
   modules/approvals/                step-by-step approval chain (maker-checker)
   modules/creditLimits/             offer acceptance, limit save, freeze/cancel, expiry job, renewal
   modules/reviews/                  periodic review: pure decision engine + maker-checker service

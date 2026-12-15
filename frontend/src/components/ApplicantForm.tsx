@@ -4,7 +4,7 @@ import { label, mmk } from '../lib/format';
 import { useT } from '../lib/i18n';
 import { NrcHint, NrcInput } from './NrcField';
 import { useAsync } from '../lib/useAsync';
-import type { Applicant, Employer, PreAssessment } from '../lib/types';
+import type { Applicant, Employer } from '../lib/types';
 import { Alert } from './ui';
 
 export interface ApplicantFormValue {
@@ -24,16 +24,6 @@ export const emptyApplicant = (): ApplicantFormValue => ({
   purpose: '',
 });
 
-/** A formal application prefilled from a pre-assessment, asking for the top of its indicative range. */
-export function fromPreAssessment(pre: PreAssessment): ApplicantFormValue {
-  const empty = emptyApplicant();
-  return {
-    ...empty,
-    applicant: { ...empty.applicant, ...pre.applicant, employment: { ...empty.applicant.employment, ...pre.applicant.employment } },
-    requestedLimit: pre.indicativeRange?.max ?? 0,
-  };
-}
-
 interface CbsLookup {
   customerId: string;
   fullName: string;
@@ -48,13 +38,10 @@ export function ApplicantForm({
   value,
   onChange,
   nrcLocked,
-  essentialOnly,
 }: {
   value: ApplicantFormValue;
   onChange: (v: ApplicantFormValue) => void;
   nrcLocked?: boolean;
-  /** Pre-assessment: only the fields the eligibility check uses. */
-  essentialOnly?: boolean;
 }) {
   const employers = useAsync(() => api.get<Employer[]>('/employers'), []);
   const [lookup, setLookup] = useState<CbsLookup | null>(null);
@@ -128,53 +115,43 @@ export function ApplicantForm({
           {t('Date of birth')}
           <input type="date" value={a.dateOfBirth?.slice(0, 10) ?? ''} onChange={(e) => set({ dateOfBirth: e.target.value })} />
         </label>
-        {!essentialOnly && (
-          <>
-            <label className="field">
-              {t('Gender')}
-              <select value={a.gender ?? ''} onChange={(e) => set({ gender: e.target.value || undefined })}>
-                <option value="">—</option><option value="M">{t('Male')}</option><option value="F">{t('Female')}</option><option value="OTHER">{t('Other')}</option>
-              </select>
-            </label>
-            <label className="field">
-              {t('Marital status')}
-              <select value={a.maritalStatus ?? ''} onChange={(e) => set({ maritalStatus: e.target.value || undefined })}>
-                <option value="">—</option>
-                {['SINGLE', 'MARRIED', 'DIVORCED', 'WIDOWED'].map((m) => <option key={m} value={m}>{t(label(m))}</option>)}
-              </select>
-            </label>
-          </>
-        )}
+        <label className="field">
+          {t('Gender')}
+          <select value={a.gender ?? ''} onChange={(e) => set({ gender: e.target.value || undefined })}>
+            <option value="">—</option><option value="M">{t('Male')}</option><option value="F">{t('Female')}</option><option value="OTHER">{t('Other')}</option>
+          </select>
+        </label>
+        <label className="field">
+          {t('Marital status')}
+          <select value={a.maritalStatus ?? ''} onChange={(e) => set({ maritalStatus: e.target.value || undefined })}>
+            <option value="">—</option>
+            {['SINGLE', 'MARRIED', 'DIVORCED', 'WIDOWED'].map((m) => <option key={m} value={m}>{t(label(m))}</option>)}
+          </select>
+        </label>
         <label className="field">
           {t('Mobile phone')}
           <input value={a.phone} onChange={(e) => set({ phone: e.target.value })} placeholder="09xxxxxxxxx" />
         </label>
-        {!essentialOnly && (
-          <label className="field">
-            {t('Email')}
-            <input value={a.email ?? ''} onChange={(e) => set({ email: e.target.value })} />
-          </label>
-        )}
+        <label className="field">
+          {t('Email')}
+          <input value={a.email ?? ''} onChange={(e) => set({ email: e.target.value })} />
+        </label>
         <label className="field">
           {t('Dependents')}
           <input type="number" min={0} value={a.dependents} onChange={(e) => set({ dependents: numIn(e.target.value) })} />
         </label>
-        {!essentialOnly && (
-          <>
-            <label className="field span-2">
-              {t('Address')}
-              <input value={a.address?.line ?? ''} onChange={(e) => setAddr({ line: e.target.value })} />
-            </label>
-            <label className="field">
-              {t('Township')}
-              <input value={a.address?.township ?? ''} onChange={(e) => setAddr({ township: e.target.value })} />
-            </label>
-            <label className="field">
-              {t('Region / state')}
-              <input value={a.address?.region ?? ''} onChange={(e) => setAddr({ region: e.target.value })} />
-            </label>
-          </>
-        )}
+        <label className="field span-2">
+          {t('Address')}
+          <input value={a.address?.line ?? ''} onChange={(e) => setAddr({ line: e.target.value })} />
+        </label>
+        <label className="field">
+          {t('Township')}
+          <input value={a.address?.township ?? ''} onChange={(e) => setAddr({ township: e.target.value })} />
+        </label>
+        <label className="field">
+          {t('Region / state')}
+          <input value={a.address?.region ?? ''} onChange={(e) => setAddr({ region: e.target.value })} />
+        </label>
         <label className="field">
           {t('Years at address')}
           <input type="number" min={0} value={a.residenceYears} onChange={(e) => set({ residenceYears: numIn(e.target.value) })} />
@@ -223,32 +200,26 @@ export function ApplicantForm({
           {t('Monthly payments to other lenders (MMK)')}
           <input type="number" min={0} value={a.declaredMonthlyObligations} onChange={(e) => set({ declaredMonthlyObligations: numIn(e.target.value) })} />
         </label>
-        {!essentialOnly && (
-          <label className="field">
-            {t('Income confirmed from payslip/statement (MMK)')}
-            <input
-              type="number" min={0} value={a.documentedMonthlyIncome ?? ''} placeholder={t('Optional; needed for new-to-bank')}
-              onChange={(e) => set({ documentedMonthlyIncome: e.target.value === '' ? null : Number(e.target.value) })}
-            />
-          </label>
-        )}
+        <label className="field">
+          {t('Income confirmed from payslip/statement (MMK)')}
+          <input
+            type="number" min={0} value={a.documentedMonthlyIncome ?? ''} placeholder={t('Optional; needed for new-to-bank')}
+            onChange={(e) => set({ documentedMonthlyIncome: e.target.value === '' ? null : Number(e.target.value) })}
+          />
+        </label>
       </div>
 
-      {!essentialOnly && (
-        <>
-          <h3>{t('Request')}</h3>
-          <div className="form-grid">
-            <label className="field">
-              {t('Requested limit (MMK)')}
-              <input type="number" min={0} step={100000} value={value.requestedLimit} onChange={(e) => onChange({ ...value, requestedLimit: numIn(e.target.value) })} />
-            </label>
-            <label className="field span-2">
-              {t('Purpose')}
-              <input value={value.purpose} onChange={(e) => onChange({ ...value, purpose: e.target.value })} />
-            </label>
-          </div>
-        </>
-      )}
+      <h3>{t('Request')}</h3>
+      <div className="form-grid">
+        <label className="field">
+          {t('Requested limit (MMK)')}
+          <input type="number" min={0} step={100000} value={value.requestedLimit} onChange={(e) => onChange({ ...value, requestedLimit: numIn(e.target.value) })} />
+        </label>
+        <label className="field span-2">
+          {t('Purpose')}
+          <input value={value.purpose} onChange={(e) => onChange({ ...value, purpose: e.target.value })} />
+        </label>
+      </div>
     </>
   );
 }
