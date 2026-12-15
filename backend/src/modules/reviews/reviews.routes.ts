@@ -4,7 +4,6 @@ import { LimitReview, REVIEW_STATUSES } from '../../models/LimitReview.js';
 import { notFound } from '../../common/errors.js';
 import { objectIdSchema, parse } from '../../common/validate.js';
 import { requireRoles } from '../../middleware/auth.js';
-import { REVIEW_CHECKER_ROLES, REVIEW_MAKER_ROLES } from '../../common/roles.js';
 import { decideReviewAction, proposeReviewAction, proposeSchema, runDueReviews } from './reviews.service.js';
 
 export const reviewsRouter = Router();
@@ -32,16 +31,17 @@ reviewsRouter.get('/:id', viewers, async (req, res) => {
   res.json(r);
 });
 
-reviewsRouter.post('/:id/propose', requireRoles(...REVIEW_MAKER_ROLES), async (req, res) => {
+// Who may propose and approve is set by the LIMIT_ACTION workflow (checked in the service).
+reviewsRouter.post('/:id/propose', async (req, res) => {
   res.json(await proposeReviewAction(req.actor, parse(objectIdSchema, req.params.id), parse(proposeSchema, req.body)));
 });
 
 const commentBody = z.object({ comment: z.string().max(2000).optional() });
-reviewsRouter.post('/:id/approve', requireRoles(...REVIEW_CHECKER_ROLES), async (req, res) => {
+reviewsRouter.post('/:id/approve', async (req, res) => {
   const { comment } = parse(commentBody, req.body ?? {});
   res.json(await decideReviewAction(req.actor, parse(objectIdSchema, req.params.id), 'APPROVE', comment));
 });
-reviewsRouter.post('/:id/reject', requireRoles(...REVIEW_CHECKER_ROLES), async (req, res) => {
+reviewsRouter.post('/:id/reject', async (req, res) => {
   const { comment } = parse(commentBody, req.body ?? {});
   res.json(await decideReviewAction(req.actor, parse(objectIdSchema, req.params.id), 'REJECT', comment));
 });

@@ -2,18 +2,24 @@
  * Credit assessment engine. Pure functions only: no database or network access,
  * so every decision can be reproduced from its stored inputs and configuration version.
  */
-import { monthlyInstalment, principalFromInstalment, roundDown } from '../../common/money.js';
-import type {
-  Grade,
-  ProductParams,
-  Rule,
-  ScorecardAttribute,
-  Segment,
-} from '../config/productConfig.schema.js';
+import { monthlyInstalment } from '../../common/money.js';
+import type { Grade, ProductParams, ScorecardAttribute, Segment } from '../config/productConfig.schema.js';
+import {
+  EligibilityInput,
+  EligibilityOutcome,
+  LimitConstraint,
+  buildOutcome,
+  calculateEligibleAmount,
+  eligibilityFacts,
+  payrollAverage,
+  tenorOf,
+} from './eligibility.js';
 import type { CbsFeatures } from './features.js';
+import { FactValue, Facts, RuleResult, evaluateRule } from './rules.js';
 
-export type FactValue = number | string | boolean | null;
-export type Facts = Record<string, FactValue>;
+export { compare, evaluateRule } from './rules.js';
+export type { FactValue, Facts, RuleLike, RuleResult } from './rules.js';
+export type { LimitConstraint } from './eligibility.js';
 
 export interface EmployerSnapshot {
   id: string;
@@ -65,22 +71,8 @@ export interface AssessmentInput {
   cbs: CbsFeatures;
   screening: ScreeningResult;
   guarantors: GuarantorCheck[];
-}
-
-/** Policy rules (KNOCKOUT/REFER) and review rules (FREEZE/REVIEW) share this shape. */
-export type RuleLike = Omit<Rule, 'severity'> & { severity: string };
-
-export interface RuleResult {
-  code: string;
-  description: string;
-  severity: string;
-  fact: string;
-  operator: Rule['operator'];
-  expected: Rule['value'];
-  actual: FactValue | undefined;
-  applicable: boolean;
-  passed: boolean;
-  note?: string;
+  /** Data for the AYAPay eligibility rules E01–E14. */
+  eligibility: EligibilityInput;
 }
 
 export interface ScoreLine {
@@ -90,12 +82,6 @@ export interface ScoreLine {
   value: FactValue | undefined;
   bin: string;
   points: number;
-}
-
-export interface LimitConstraint {
-  code: string;
-  label: string;
-  amount: number | null;
 }
 
 export type Recommendation = 'APPROVE' | 'REFER' | 'DECLINE';
@@ -130,18 +116,26 @@ export interface Assessment {
     rawLimit: number;
     finalLimit: number;
     belowMinimum: boolean;
+    /** E14 amount before comparing with the request. */
+    eligibleAmount: number;
+    reducedOffer: boolean;
     monthlyObligations: number;
     bufferedObligations: number;
-    dbrCapPct: number;
+    maxInstalmentPct: number;
     maxInstalment: number;
+    stressRatePct: number;
     instalmentAtFullDraw: number;
-    dbrAtFullDrawPct: number | null;
-    assumedTenorMonths: number;
+    /** All instalments (this limit fully drawn at the offered rate) as % of assessed income. */
+    instalmentsToIncomePct: number | null;
+    tenorMonths: number;
   };
+  /** Customer-facing E01–E14 result: reject codes and messages in rule order, or the eligible amount. */
+  eligibility: EligibilityOutcome;
+  /** The E01–E14 input as it was, so the run can be replayed (impact preview). */
+  eligibilityInput: EligibilityInput;
   recommendation: Recommendation;
   autoDecline: boolean;
   reasons: { code: string; message: string }[];
-  approvalTier: { name: string; steps: { name: string; role: string }[] } | null;
 }
 
 // ---------------------------------------------------------------- segment & income
@@ -162,13 +156,14 @@ export function determineSegment(cbs: CbsFeatures, employer: EmployerSnapshot | 
 export function assessIncome(segment: Segment, input: AssessmentInput, p: ProductParams): Assessment['income'] {
   const declared = input.applicant.declaredMonthlyIncome;
   const documented = input.applicant.documentedMonthlyIncome ?? null;
-  const observed = segment === 'PAYROLL' ? input.cbs.avgSalary : input.cbs.avgMonthlyInflow;
+  const observed =
+    segment === 'PAYROLL' ? (payrollAverage(input.eligibility.payrollMonths) ?? input.cbs.avgSalary) : input.cbs.avgMonthlyInflow;
 
   let base: number;
   let baseSource: string;
   if (segment === 'PAYROLL') {
     base = Math.min(declared, observed ?? 0);
-    baseSource = base === declared ? 'declared (lower than payroll salary)' : 'average payroll salary (6m)';
+    baseSource = base === declared ? 'declared (lower than payroll salary)' : 'average of latest 3 payroll credits';
   } else if (segment === 'ETB') {
     const evidence = documented ?? observed ?? 0;
     base = Math.min(declared, evidence);
@@ -193,9 +188,11 @@ export function buildFacts(
   segment: Segment,
   income: Assessment['income'],
   input: AssessmentInput,
+  p: ProductParams,
 ): Facts {
   const { cbs, applicant, employer, screening, guarantors } = input;
   const facts: Facts = {
+    ...eligibilityFacts(input.eligibility, p, segment),
     segment,
     requestedLimit: input.requestedLimit,
     'applicant.age': applicant.age,
@@ -218,53 +215,10 @@ export function buildFacts(
     'guarantor.count': guarantors.length,
     'guarantor.eligibleCount': guarantors.filter((g) => g.eligible).length,
   };
-  for (const [k, v] of Object.entries(cbs)) facts[`cbs.${k}`] = v as FactValue;
+  for (const [k, v] of Object.entries(cbs)) {
+    if (v === null || ['number', 'string', 'boolean'].includes(typeof v)) facts[`cbs.${k}`] = v as FactValue;
+  }
   return facts;
-}
-
-// ---------------------------------------------------------------- rules
-
-export function evaluateRule(rule: RuleLike, facts: Facts, segment: Segment): RuleResult {
-  const base = {
-    code: rule.code,
-    description: rule.description,
-    severity: rule.severity,
-    fact: rule.fact,
-    operator: rule.operator,
-    expected: rule.value,
-    actual: facts[rule.fact],
-  };
-  if (rule.segments && rule.segments.length > 0 && !rule.segments.includes(segment)) {
-    return { ...base, applicable: false, passed: true, note: `Not applicable to ${segment}` };
-  }
-  const actual = facts[rule.fact];
-  if (actual === undefined) {
-    return { ...base, applicable: true, passed: false, note: `Unknown fact "${rule.fact}"` };
-  }
-  if (actual === null) {
-    return { ...base, applicable: true, passed: false, note: 'Data not available' };
-  }
-  return { ...base, applicable: true, passed: compare(actual, rule.operator, rule.value) };
-}
-
-export function compare(actual: FactValue, op: Rule['operator'], expected: Rule['value']): boolean {
-  switch (op) {
-    case 'eq':
-      return actual === expected;
-    case 'neq':
-      return actual !== expected;
-    case 'in':
-      return Array.isArray(expected) && expected.includes(actual);
-    case 'notIn':
-      return Array.isArray(expected) && !expected.includes(actual);
-    default: {
-      if (typeof actual !== 'number' || typeof expected !== 'number') return false;
-      if (op === 'gt') return actual > expected;
-      if (op === 'gte') return actual >= expected;
-      if (op === 'lt') return actual < expected;
-      return actual <= expected; // lte
-    }
-  }
 }
 
 // ---------------------------------------------------------------- scoring
@@ -305,84 +259,70 @@ export function calculateLimit(
   income: Assessment['income'],
   input: AssessmentInput,
   p: ProductParams,
-): { limit: Assessment['limit']; pricing: Assessment['pricing'] } {
+): { limit: Assessment['limit']; pricing: Assessment['pricing']; amount: ReturnType<typeof calculateEligibleAmount> } {
   const annualRatePct = Math.min(p.pricing.annualRatePctByGrade[grade], p.pricing.maxAnnualRatePct);
-  const tenor = p.affordability.assumedTenorMonths;
-  const assessed = income.assessed;
-
+  const tenor = tenorOf(input.eligibility, p);
   const monthlyObligations = input.cbs.internalMonthlyObligations + input.applicant.declaredMonthlyObligations;
-  const bufferedObligations = Math.round(monthlyObligations * (1 + p.affordability.obligationBufferPct / 100));
-  const dbrCapPct = p.affordability.dbrCapPctByGrade[grade];
-  const maxInstalment = Math.max(0, Math.round(assessed * (dbrCapPct / 100) - bufferedObligations));
-
-  const constraints: LimitConstraint[] = [
-    { code: 'REQUESTED', label: 'Requested limit', amount: input.requestedLimit },
-    { code: 'PRODUCT_MAX', label: 'Product maximum', amount: p.limits.maxLimit },
-    { code: 'SEGMENT_CAP', label: `${segment} segment cap`, amount: p.limits.segmentCaps[segment] },
+  const amount = calculateEligibleAmount(
     {
-      code: 'INCOME_MULTIPLE',
-      label: `${p.incomeMultipleByGrade[grade]}× assessed income (grade ${grade})`,
-      amount: Math.round(assessed * p.incomeMultipleByGrade[grade]),
+      salary: income.assessed,
+      requested: input.requestedLimit,
+      tenorMonths: tenor,
+      existingInstalments: monthlyObligations,
+      segment,
+      employerCap:
+        input.employer && input.employer.exposureCap !== null
+          ? { name: input.employer.name, remaining: input.employer.exposureCap - input.employer.currentExposure }
+          : null,
     },
-    {
-      code: 'AFFORDABILITY',
-      label: `Affordability (DBR ${dbrCapPct}%, ${tenor}m at ${annualRatePct}%)`,
-      amount: Math.round(principalFromInstalment(maxInstalment, annualRatePct, tenor)),
-    },
-  ];
-  if (input.employer && input.employer.exposureCap !== null) {
-    constraints.push({
-      code: 'EMPLOYER_CAP',
-      label: `Remaining exposure cap for ${input.employer.name}`,
-      amount: Math.max(0, input.employer.exposureCap - input.employer.currentExposure),
-    });
-  }
-
-  const binding = constraints.reduce((min, c) => (c.amount !== null && (min.amount === null || c.amount < min.amount) ? c : min));
-  const rawLimit = binding.amount ?? 0;
-  let finalLimit = roundDown(rawLimit, p.limits.roundingUnit);
-  const belowMinimum = finalLimit < p.limits.minLimit;
-  if (belowMinimum) finalLimit = 0;
-
+    p,
+  );
+  const finalLimit = amount.offeredAmount;
   const instalmentAtFullDraw = Math.round(monthlyInstalment(finalLimit, annualRatePct, tenor));
+  const binding = input.requestedLimit <= amount.eligibleAmount && !amount.belowMinimum ? 'REQUESTED' : amount.bindingConstraint;
   return {
+    amount,
     pricing: { annualRatePct, processingFeePct: p.pricing.processingFeePct },
     limit: {
-      constraints,
-      bindingConstraint: binding.code,
-      rawLimit,
+      constraints: [{ code: 'REQUESTED', label: 'Requested limit', amount: input.requestedLimit }, ...amount.constraints],
+      bindingConstraint: binding,
+      rawLimit: Math.min(input.requestedLimit, amount.rawAmount),
       finalLimit,
-      belowMinimum,
+      belowMinimum: amount.belowMinimum,
+      eligibleAmount: amount.eligibleAmount,
+      reducedOffer: amount.reducedOffer,
       monthlyObligations,
-      bufferedObligations,
-      dbrCapPct,
-      maxInstalment,
+      bufferedObligations: amount.bufferedInstalments,
+      maxInstalmentPct: amount.maxInstalmentPct,
+      maxInstalment: amount.maxInstalment,
+      stressRatePct: amount.stressRatePct,
       instalmentAtFullDraw,
-      dbrAtFullDrawPct:
-        assessed > 0 ? Math.round(((bufferedObligations + instalmentAtFullDraw) / assessed) * 1000) / 10 : null,
-      assumedTenorMonths: tenor,
+      instalmentsToIncomePct:
+        income.assessed > 0
+          ? Math.round(((amount.bufferedInstalments + instalmentAtFullDraw) / income.assessed) * 1000) / 10
+          : null,
+      tenorMonths: tenor,
     },
   };
 }
 
-export function selectApprovalTier(amount: number, p: ProductParams) {
-  const tier = p.approval.tiers.find((t) => t.maxAmount === null || amount <= t.maxAmount)!;
-  return { name: tier.name, steps: tier.steps.map((s) => ({ name: s.name, role: s.role })) };
-}
-
 // ---------------------------------------------------------------- full run
+
+const ruleReason = (r: RuleResult) =>
+  `${r.rejectCode ? `[${r.rejectCode}] ` : ''}${r.description}${r.note ? ` (${r.note})` : ''}`;
 
 export function runAssessment(input: AssessmentInput, p: ProductParams): Assessment {
   const segment = determineSegment(input.cbs, input.employer, p);
   const income = assessIncome(segment, input, p);
-  const facts = buildFacts(segment, income, input);
+  const facts = buildFacts(segment, income, input, p);
 
   const ruleResults = p.rules.filter((r) => r.enabled).map((r) => evaluateRule(r, facts, segment));
   const knockouts = ruleResults.filter((r) => !r.passed && r.severity === 'KNOCKOUT');
   const refers = ruleResults.filter((r) => !r.passed && r.severity === 'REFER');
 
   const scoreResult = score(facts, p);
-  const { limit, pricing } = calculateLimit(segment, scoreResult.grade, income, input, p);
+  const { limit, pricing, amount } = calculateLimit(segment, scoreResult.grade, income, input, p);
+  const eligibility = buildOutcome(ruleResults, amount, p);
 
   const reasons: Assessment['reasons'] = [];
   let recommendation: Recommendation;
@@ -391,13 +331,13 @@ export function runAssessment(input: AssessmentInput, p: ProductParams): Assessm
   if (knockouts.length > 0) {
     recommendation = 'DECLINE';
     autoDecline = p.decision.autoDeclineOnKnockout;
-    knockouts.forEach((r) => reasons.push({ code: r.code, message: r.description + (r.note ? ` (${r.note})` : '') }));
+    knockouts.forEach((r) => reasons.push({ code: r.code, message: ruleReason(r) }));
   } else if (limit.belowMinimum) {
     recommendation = 'DECLINE';
     autoDecline = p.decision.autoDeclineOnKnockout;
     reasons.push({
       code: 'LIMIT_BELOW_MINIMUM',
-      message: `Calculated limit is below the product minimum of ${p.limits.minLimit.toLocaleString()} (binding: ${limit.bindingConstraint})`,
+      message: `Eligible amount (E14) is below the product minimum of ${p.limits.minLimit.toLocaleString()} (binding: ${limit.bindingConstraint})`,
     });
   } else if (p.decision.autoDeclineGrades.includes(scoreResult.grade)) {
     recommendation = 'DECLINE';
@@ -409,7 +349,7 @@ export function runAssessment(input: AssessmentInput, p: ProductParams): Assessm
       reasons.push({ code: 'GRADE_DECLINE', message: `Risk grade ${scoreResult.grade} is recommended for decline` });
     }
     if (refers.length > 0 && recommendation === 'APPROVE') recommendation = 'REFER';
-    refers.forEach((r) => reasons.push({ code: r.code, message: r.description + (r.note ? ` (${r.note})` : '') }));
+    refers.forEach((r) => reasons.push({ code: r.code, message: ruleReason(r) }));
   }
 
   return {
@@ -429,9 +369,10 @@ export function runAssessment(input: AssessmentInput, p: ProductParams): Assessm
     score: scoreResult,
     pricing,
     limit,
+    eligibility,
+    eligibilityInput: input.eligibility,
     recommendation,
     autoDecline,
     reasons,
-    approvalTier: autoDecline ? null : selectApprovalTier(limit.finalLimit, p),
   };
 }

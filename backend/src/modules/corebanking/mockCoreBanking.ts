@@ -1,4 +1,4 @@
-import type { CbsAccount, CbsCustomer, CbsFacility, CbsTransaction, CoreBankingAdapter } from './types.js';
+import type { CbsAccount, CbsAccountLookup, CbsCustomer, CbsFacility, CbsTransaction, CoreBankingAdapter } from './types.js';
 
 /**
  * DUMMY core banking data, used until the real core banking API is integrated.
@@ -17,6 +17,8 @@ interface Profile {
   salary?: number;
   /** Months (0 = this month, 1 = last month, ...) in which salary did NOT arrive. */
   missingSalaryMonths?: number[];
+  /** Salary goes to the AYAPay wallet in months 0..walletSalaryFrom (and to the bank account before). */
+  walletSalaryFrom?: number;
   /** Other monthly inflows (transfers, cash deposits). */
   otherInflow: number;
   /** Share of inflows spent each month (0..1). */
@@ -92,6 +94,37 @@ const PROFILES: Profile[] = [
     otherInflow: 700_000, spendRatio: 0.9, openingBalance: 100_000, historyMonths: 3, facilities: [],
     scenario: 'Account opened about 3 months ago: too little history, treated as new-to-bank',
   },
+  {
+    customerId: 'CIF0001009', fullName: 'Ko Aung Myo Min', nrc: '12/MAYAKA(N)100009', dateOfBirth: '1993-03-08',
+    phone: '09420000009', customerSince: '2020-11-01',
+    payroll: { employerCode: 'MOU-GLT', employerName: 'Golden Lotus Trading Co., Ltd.' },
+    salary: 1_100_000, walletSalaryFrom: 12, otherInflow: 60_000, spendRatio: 0.85, openingBalance: 400_000, facilities: [],
+    scenario: 'AYAPay payroll: salary paid into the AYAPay wallet every month',
+  },
+  {
+    customerId: 'CIF0001010', fullName: 'Ma Hnin Wai Phyo', nrc: '12/SAKHANA(N)100010', dateOfBirth: '1997-08-21',
+    phone: '09420000010', customerSince: '2019-04-15',
+    payroll: { employerCode: 'GOV-MOE', employerName: 'Ministry of Education' },
+    salary: 520_000, walletSalaryFrom: 1, missingSalaryMonths: [4, 5, 6], otherInflow: 30_000, spendRatio: 0.9, openingBalance: 250_000, facilities: [],
+    scenario: 'Payroll moved from AYA Bank to AYAPay last month: 3-month run across both sources (sources combine)',
+  },
+  {
+    customerId: 'CIF0001011', fullName: 'Daw Hnin Wai', nrc: '12/LAMANA(N)100011', dateOfBirth: '1991-08-08',
+    phone: '09420000011', customerSince: '2018-06-01',
+    payroll: { employerCode: 'GOV-MOH', employerName: 'Ministry of Health' },
+    salary: 550_000, otherInflow: 20_000, spendRatio: 0.9, openingBalance: 300_000, facilities: [],
+    scenario: 'Government nurse, AYA Bank payroll for years',
+  },
+  {
+    customerId: 'CIF0001012', fullName: 'U Ye Lin Aung', nrc: '9/MAHTANA(N)100012', dateOfBirth: '1989-05-17',
+    phone: '09420000012', customerSince: '2017-09-12',
+    payroll: { employerCode: 'MOU-SMM', employerName: 'Shwe Myint Mo Manufacturing' },
+    salary: 800_000, otherInflow: 40_000, spendRatio: 0.9, openingBalance: 350_000,
+    facilities: [
+      { facilityId: 'CC-661204', type: 'CARD', limit: 1_000_000, outstanding: 250_000, monthlyInstalment: 50_000, currentDpd: 0, maxDpd12m: 40, status: 'ACTIVE' },
+    ],
+    scenario: 'Payroll, card paid 40 days late earlier this year, now current (expect REFER)',
+  },
 ];
 
 /** Small deterministic PRNG (mulberry32). */
@@ -115,6 +148,32 @@ function hash(s: string): number {
 const monthKey = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
 const round1000 = (n: number) => Math.round(n / 1000) * 1000;
 
+export const bankAccountNo = (p: Pick<Profile, 'customerId'>) => `00${p.customerId.slice(3)}01`;
+export const walletAccountNo = (p: Pick<Profile, 'customerId'>) => `7${p.customerId.slice(3)}001`;
+const inWallet = (p: Profile, back: number) => p.walletSalaryFrom !== undefined && back <= p.walletSalaryFrom;
+
+/** The AYAPay wallet of a profile paid (partly) through AYAPay: salary credits and a matching transfer out. */
+function buildWallet(p: Profile, now: Date): CbsAccount | null {
+  if (p.walletSalaryFrom === undefined || !p.salary) return null;
+  const months = p.historyMonths ?? 12;
+  const transactions: CbsTransaction[] = [];
+  const monthEndBalances: { month: string; balance: number }[] = [];
+  for (let back = months - 1; back >= 0; back--) {
+    const monthStart = new Date(now.getFullYear(), now.getMonth() - back, 1);
+    const day = (d: number) => {
+      const dt = new Date(monthStart.getFullYear(), monthStart.getMonth(), d);
+      return (dt > now ? now : dt).toISOString().slice(0, 10);
+    };
+    const paid = inWallet(p, back) && !(p.missingSalaryMonths ?? []).includes(back) && !(back === 0 && now.getDate() < 25);
+    if (paid) {
+      transactions.push({ date: day(25), amount: p.salary, direction: 'CR', category: 'SALARY', description: `AYAPAY SALARY ${p.payroll?.employerName ?? ''}`.trim() });
+      transactions.push({ date: day(26), amount: p.salary, direction: 'DR', category: 'TRANSFER_OUT', description: 'WALLET TO BANK' });
+    }
+    monthEndBalances.push({ month: monthKey(monthStart), balance: 0 });
+  }
+  return { accountNo: walletAccountNo(p), type: 'WALLET', status: 'ACTIVE', openedAt: p.customerSince, currentBalance: 0, monthEndBalances, transactions };
+}
+
 export function buildAccount(p: Profile, now: Date): CbsAccount {
   const months = p.historyMonths ?? 12;
   const rand = rng(hash(p.nrc + monthKey(now)));
@@ -132,7 +191,12 @@ export function buildAccount(p: Profile, now: Date): CbsAccount {
     let inflow = 0;
 
     if (p.salary && !(p.missingSalaryMonths ?? []).includes(back) && !(back === 0 && now.getDate() < 25)) {
-      transactions.push({ date: day(25), amount: p.salary, direction: 'CR', category: 'SALARY', description: `SALARY ${p.payroll?.employerName ?? ''}`.trim() });
+      if (inWallet(p, back)) {
+        // Paid into the AYAPay wallet and moved to the bank account: an inflow here, but not a salary credit.
+        transactions.push({ date: day(26), amount: p.salary, direction: 'CR', category: 'TRANSFER_IN', description: 'FROM AYAPAY WALLET' });
+      } else {
+        transactions.push({ date: day(25), amount: p.salary, direction: 'CR', category: 'SALARY', description: `SALARY ${p.payroll?.employerName ?? ''}`.trim() });
+      }
       inflow += p.salary;
     }
     if (p.otherInflow > 0) {
@@ -168,8 +232,9 @@ export function buildAccount(p: Profile, now: Date): CbsAccount {
 
   transactions.sort((a, b) => a.date.localeCompare(b.date));
   return {
-    accountNo: `0${p.customerId.slice(3)}01`,
+    accountNo: bankAccountNo(p),
     type: 'SAVINGS',
+    status: 'ACTIVE',
     openedAt: p.customerSince,
     currentBalance: balance,
     monthEndBalances,
@@ -193,14 +258,29 @@ export class MockCoreBankingAdapter implements CoreBankingAdapter {
       phone: p.phone,
       customerSince: p.customerSince,
       payroll: p.payroll,
-      accounts: [buildAccount(p, now)],
+      accounts: [buildAccount(p, now), buildWallet(p, now)].filter((a): a is CbsAccount => a !== null),
       facilities: p.facilities.map((f) => ({ ...f })),
     };
   }
 
+  async findAccount(accountNo: string): Promise<CbsAccountLookup | null> {
+    const no = accountNo.trim();
+    for (const p of PROFILES) {
+      const type = no === bankAccountNo(p) ? 'SAVINGS' : no === walletAccountNo(p) && p.walletSalaryFrom !== undefined ? 'WALLET' : null;
+      if (type) return { accountNo: no, type, status: 'ACTIVE', customerId: p.customerId, holderName: p.fullName, holderNrc: p.nrc };
+    }
+    return null;
+  }
+
   /** For the demo screen: list of dummy customers and what each is meant to show. */
   listScenarios() {
-    return PROFILES.map((p) => ({ nrc: p.nrc, fullName: p.fullName, customerId: p.customerId, scenario: p.scenario }));
+    return PROFILES.map((p) => ({
+      nrc: p.nrc,
+      fullName: p.fullName,
+      customerId: p.customerId,
+      payrollAccountNo: p.walletSalaryFrom !== undefined && p.walletSalaryFrom >= 12 ? walletAccountNo(p) : bankAccountNo(p),
+      scenario: p.scenario,
+    }));
   }
 }
 

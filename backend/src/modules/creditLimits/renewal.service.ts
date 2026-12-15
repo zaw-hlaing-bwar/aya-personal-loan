@@ -88,6 +88,7 @@ export async function startRenewal(actor: Actor, limitId: string) {
     maker: { ...actorRef(actor), branchCode: actor.branchCode },
     applicant: { ...applicant, cbsCustomerId: source.applicant.cbsCustomerId },
     requestedLimit: limit.approvedLimit,
+    tenorMonths: source.tenorMonths,
     purpose: `Renewal of ${limit.limitNumber}`,
     guarantors,
     documents,

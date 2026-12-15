@@ -2,7 +2,9 @@ import { z } from 'zod';
 import { Actor, actorRef } from '../../common/actor.js';
 import { addDays, addMonths } from '../../common/money.js';
 import { badRequest, conflict, forbidden, notFound } from '../../common/errors.js';
-import { LIMIT_ADMIN_ROLES, MAKER_ROLES } from '../../common/roles.js';
+import { MAKER_ROLES } from '../../common/roles.js';
+import { approveStep, cannotSign, type RunStep } from '../workflows/engine.js';
+import { assertMaker, routeLimitAction } from '../workflows/limitActions.js';
 import { Application } from '../../models/Application.js';
 import { CreditLimit, LIMIT_STATUSES } from '../../models/CreditLimit.js';
 import { LimitReview, OPEN_REVIEW_STATUSES } from '../../models/LimitReview.js';
@@ -131,20 +133,22 @@ export async function rejectOffer(actor: Actor, id: string, comment: string) {
 }
 
 type LimitStatus = (typeof LIMIT_STATUSES)[number];
-const TRANSITIONS: Record<string, { from: LimitStatus[]; to: LimitStatus; event: string; set?: Record<string, unknown> }> = {
-  freeze: { from: ['ACTIVE'], to: 'FROZEN', event: 'FROZEN', set: { freezeSource: 'MANUAL' } },
-  unfreeze: { from: ['FROZEN'], to: 'ACTIVE', event: 'UNFROZEN', set: { $unset: { freezeSource: 1 } } },
-  cancel: { from: ['ACTIVE', 'FROZEN'], to: 'CANCELLED', event: 'CANCELLED' },
+export type LimitOp = 'freeze' | 'unfreeze' | 'cancel';
+const TRANSITIONS: Record<LimitOp, { action: 'FREEZE' | 'UNFREEZE' | 'CANCEL'; from: LimitStatus[]; to: LimitStatus; event: string; set?: Record<string, unknown> }> = {
+  freeze: { action: 'FREEZE', from: ['ACTIVE'], to: 'FROZEN', event: 'FROZEN', set: { freezeSource: 'MANUAL' } },
+  unfreeze: { action: 'UNFREEZE', from: ['FROZEN'], to: 'ACTIVE', event: 'UNFROZEN', set: { $unset: { freezeSource: 1 } } },
+  cancel: { action: 'CANCEL', from: ['ACTIVE', 'FROZEN'], to: 'CANCELLED', event: 'CANCELLED' },
 };
+const OP_OF: Record<string, LimitOp> = { FREEZE: 'freeze', UNFREEZE: 'unfreeze', CANCEL: 'cancel' };
 
-export async function changeLimitStatus(actor: Actor, id: string, op: keyof typeof TRANSITIONS, reason: string) {
-  if (!hasRole(actor, ...LIMIT_ADMIN_ROLES)) throw forbidden('Only credit managers can change limit status');
-  if (!reason?.trim()) throw badRequest('A reason is required');
+async function applyTransition(actor: Actor, id: string, op: LimitOp, reason: string, extraUnset: Record<string, 1> = {}) {
   const t = TRANSITIONS[op];
-  if (!t) throw badRequest('Unknown operation');
+  const set = { ...(t.set ?? {}) } as Record<string, unknown>;
+  const unset = { ...((set.$unset as Record<string, 1>) ?? {}), ...extraUnset };
+  delete set.$unset;
   const limit = await CreditLimit.findOneAndUpdate(
     { _id: id, status: { $in: t.from } },
-    { ...t.set, status: t.to, $push: { events: { at: new Date(), type: t.event, by: actorRef(actor), reason } } },
+    { ...set, ...(Object.keys(unset).length ? { $unset: unset } : {}), status: t.to, $push: { events: { at: new Date(), type: t.event, by: actorRef(actor), reason } } },
     { returnDocument: 'after' },
   );
   if (!limit) {
@@ -153,6 +157,90 @@ export async function changeLimitStatus(actor: Actor, id: string, op: keyof type
   }
   await audit(actor, `LIMIT_${t.event}`, 'CreditLimit', id, { reason });
   return limit;
+}
+
+/**
+ * Requests a manual freeze, unfreeze or cancellation. The LIMIT_ACTION workflow decides who
+ * may request it and who must approve it; with no approval steps it applies at once.
+ */
+export async function changeLimitStatus(actor: Actor, id: string, op: LimitOp, reason: string) {
+  if (!reason?.trim()) throw badRequest('A reason is required');
+  const t = TRANSITIONS[op];
+  if (!t) throw badRequest('Unknown operation');
+  const limit = await CreditLimit.findById(id);
+  if (!limit) throw notFound('Credit limit');
+  if (!t.from.includes(limit.status as LimitStatus)) throw conflict(`Limit cannot be ${t.event.toLowerCase()} from its current status`);
+  if (limit.pendingAction?.action) throw conflict(`A ${limit.pendingAction.action.toLowerCase()} request is already waiting for approval`);
+  const { route, run } = await routeLimitAction({
+    action: t.action, origin: 'MANUAL', amount: limit.approvedLimit,
+    newAmount: op === 'cancel' ? 0 : limit.approvedLimit, segment: limit.segment ?? null, grade: limit.grade ?? null,
+  });
+  assertMaker(route, actor);
+  if (run.steps.length === 0) return applyTransition(actor, id, op, reason);
+
+  const pendingAction = { action: t.action, reason, requestedBy: actorRef(actor), requestedAt: new Date(), run };
+  const updated = await CreditLimit.findOneAndUpdate(
+    { _id: id, pendingAction: { $exists: false }, status: { $in: t.from } },
+    { pendingAction, $push: { events: { at: new Date(), type: `${t.action}_REQUESTED`, by: actorRef(actor), reason: `${route.name}: ${reason}` } } },
+    { returnDocument: 'after' },
+  );
+  if (!updated) throw conflict('The limit changed; reload and try again');
+  await audit(actor, 'LIMIT_ACTION_REQUESTED', 'CreditLimit', id, { action: t.action, route: route.name, reason });
+  return updated;
+}
+
+/** A checker signs (or rejects) the pending manual action. The last signature applies it. */
+export async function decideLimitAction(actor: Actor, id: string, decision: 'APPROVE' | 'REJECT', comment?: string) {
+  const limit = await CreditLimit.findById(id);
+  if (!limit) throw notFound('Credit limit');
+  const pa = limit.pendingAction;
+  if (!pa?.action || !pa.run) throw conflict('No action is waiting for approval on this limit');
+  const steps = pa.run.steps as unknown as RunStep[];
+  const current = pa.run.currentStep ?? 0;
+  const why = cannotSign(steps, current, actor, {
+    excluded: [{ userId: pa.requestedBy?.userId, reason: 'Maker-checker: you cannot approve your own request' }],
+  });
+  if (why) throw forbidden(why);
+  const signedBefore = steps[current].approvals?.length ?? 0;
+  const guard = { _id: id, 'pendingAction.requestedAt': pa.requestedAt, 'pendingAction.run.currentStep': current };
+  const now = new Date();
+
+  if (decision === 'REJECT') {
+    if (!comment?.trim()) throw badRequest('A comment is required when rejecting');
+    const res = await CreditLimit.updateOne(guard, {
+      $unset: { pendingAction: 1 },
+      $push: { events: { at: now, type: `${pa.action}_REJECTED`, by: actorRef(actor), reason: comment } },
+    });
+    if (res.modifiedCount !== 1) throw conflict('The request changed; reload and try again');
+    await audit(actor, 'LIMIT_ACTION_REJECTED', 'CreditLimit', id, { action: pa.action, comment });
+    return CreditLimit.findById(id);
+  }
+
+  const r = approveStep(steps, current, { ...actorRef(actor), at: now, comment });
+  if (!r.runDone) {
+    const res = await CreditLimit.updateOne(
+      { ...guard, [`pendingAction.run.steps.${current}.approvals`]: { $size: signedBefore } },
+      { 'pendingAction.run.steps': steps, 'pendingAction.run.currentStep': r.next },
+    );
+    if (res.modifiedCount !== 1) throw conflict('The request changed; reload and try again');
+    await audit(actor, 'LIMIT_ACTION_SIGNED', 'CreditLimit', id, { action: pa.action, step: steps[current].name });
+    return CreditLimit.findById(id);
+  }
+  const reason = `${pa.reason} (requested by ${pa.requestedBy?.name}${comment ? `; ${comment}` : ''})`;
+  return applyTransition(actor, id, OP_OF[pa.action], reason, { pendingAction: 1 });
+}
+
+/** The requester takes back a pending action. */
+export async function withdrawLimitAction(actor: Actor, id: string) {
+  const limit = await CreditLimit.findById(id);
+  if (!limit?.pendingAction?.action) throw conflict('No action is waiting on this limit');
+  if (limit.pendingAction.requestedBy?.userId !== actor.userId) throw forbidden('Only the requester can withdraw it');
+  await CreditLimit.updateOne(
+    { _id: id, 'pendingAction.requestedAt': limit.pendingAction.requestedAt },
+    { $unset: { pendingAction: 1 }, $push: { events: { at: new Date(), type: `${limit.pendingAction.action}_WITHDRAWN`, by: actorRef(actor), reason: 'Withdrawn by requester' } } },
+  );
+  await audit(actor, 'LIMIT_ACTION_WITHDRAWN', 'CreditLimit', id, { action: limit.pendingAction.action });
+  return CreditLimit.findById(id);
 }
 
 /** Periodic housekeeping: expire offers and limits past their dates. */

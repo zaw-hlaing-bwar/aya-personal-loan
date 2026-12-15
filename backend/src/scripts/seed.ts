@@ -11,6 +11,7 @@ import { Employer } from '../models/Employer.js';
 import { ProductConfig } from '../models/ProductConfig.js';
 import { defaultProductParams } from '../modules/config/defaultProductConfig.js';
 import { productParamsSchema } from '../modules/config/productConfig.schema.js';
+import { seedWorkflows } from '../modules/workflows/workflow.service.js';
 
 export const DEMO_PASSWORD = 'Password123';
 
@@ -54,6 +55,7 @@ export async function seed() {
       checker: { userId: 'SYSTEM', name: 'Initial seed' },
     });
   }
+  await seedWorkflows();
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {

@@ -63,7 +63,7 @@ describe('periodic review', () => {
     expect((await as('analyst1').post(`/api/credit-limits/${limitId}/review`)).status).toBe(409);
 
     // Only analysts propose; a comment is mandatory; the new limit must actually be lower.
-    expect((await propose(r._id, { action: 'DECREASE', newLimit: target, comment: 'x' }, 'cm1')).status).toBe(403);
+    expect((await propose(r._id, { action: 'DECREASE', newLimit: target, comment: 'Capacity fell' }, 'cm1')).status).toBe(403);
     expect((await propose(r._id, { action: 'DECREASE', newLimit: target })).status).toBe(400);
     expect((await propose(r._id, { action: 'DECREASE', newLimit: 9_500_000, comment: 'Too high' })).status).toBe(400);
     let p = await propose(r._id, { action: 'DECREASE', newLimit: target, comment: 'Capacity fell' });
@@ -87,22 +87,23 @@ describe('periodic review', () => {
     expect(l.events.at(-1).type).toBe('DECREASED');
   });
 
-  it('increase: capped by policy and approved by the authority for the new amount', async () => {
-    await setLimit({ approvedLimit: 4_000_000, availableLimit: 4_000_000, validFrom: monthsAgo(8) });
+  it('increase: capped by policy and approved through the LIMIT_ACTION workflow', async () => {
+    // The teacher's eligible amount is 3,200,000 (5 x 650,000 salary, rounded down); +50% of 2,000,000 caps it at 3,000,000.
+    await setLimit({ approvedLimit: 2_000_000, availableLimit: 2_000_000, validFrom: monthsAgo(8) });
     const r = await review();
     expect(r.recommendation.action, JSON.stringify(r.recommendation)).toBe('INCREASE');
-    expect(r.recommendation.maxEligibleLimit).toBe(6_000_000); // +50% cap
+    expect(r.recommendation.maxEligibleLimit).toBe(3_000_000);
 
-    expect((await propose(r._id, { action: 'INCREASE', newLimit: 6_100_000, comment: 'More' })).status).toBe(400);
-    expect((await propose(r._id, { action: 'INCREASE', newLimit: 6_000_000, comment: 'Good conduct' })).body.status).toBe('PROPOSED');
+    expect((await propose(r._id, { action: 'INCREASE', newLimit: 3_100_000, comment: 'More' })).status).toBe(400);
+    const p = await propose(r._id, { action: 'INCREASE', newLimit: 3_000_000, comment: 'Good conduct' });
+    expect(p.body.status).toBe('PROPOSED');
+    // Increases up to 5,000,000 fall to the general review route (a credit manager may approve).
+    expect(p.body.proposal.run.routeName).toBe('Review decision');
 
-    // 6,000,000 falls in tier 2, whose final approver is the head of credit.
-    const cm = await as('cm1').post(`/api/limit-reviews/${r._id}/approve`);
-    expect(cm.status).toBe(403);
-    expect(cm.body.error.message).toContain('credit head');
-    const ok = await as('head1').post(`/api/limit-reviews/${r._id}/approve`);
+    expect((await as('officer1').post(`/api/limit-reviews/${r._id}/approve`)).status).toBe(403);
+    const ok = await as('cm1').post(`/api/limit-reviews/${r._id}/approve`);
     expect(ok.body.status, JSON.stringify(ok.body)).toBe('APPLIED');
-    expect((await limitNow()).approvedLimit).toBe(6_000_000);
+    expect((await limitNow()).approvedLimit).toBe(3_000_000);
   });
 
   it('negative list hit auto-freezes; clearing it leads to an unfreeze through maker-checker', async () => {
@@ -161,7 +162,7 @@ describe('renewal', () => {
 
   it('starts from the limit, copying applicant, guarantors and documents (to verify again)', async () => {
     const inThirtyDays = new Date(Date.now() + 30 * 86_400_000);
-    await setLimit({ expiryDate: inThirtyDays, availableLimit: 5_000_000 }); // 1M drawn of 6M
+    await setLimit({ expiryDate: inThirtyDays, availableLimit: 2_000_000 }); // 1M drawn of 3M
 
     const due = await as('officer1').get('/api/credit-limits?renewalDue=true');
     expect(due.body.map((l: { _id: string }) => l._id)).toContain(limitId);

@@ -18,6 +18,7 @@ import { audit } from '../audit/audit.service.js';
 import { getActiveConfig } from '../config/config.service.js';
 import { checkProposal } from '../config/proposalChecks.js';
 import { EMPLOYER_TIERS, productParamsSchema } from '../config/productConfig.schema.js';
+import { applyWorkflowChange, prepareWorkflowChange } from '../workflows/workflow.service.js';
 
 const employerFields = z.object({
   code: z.string().min(2).max(20).regex(/^[A-Z0-9-]+$/i).transform((s) => s.toUpperCase()),
@@ -38,7 +39,7 @@ const negativeFields = z.object({
 });
 
 export const createChangeRequestSchema = z.object({
-  entityType: z.enum(['PRODUCT_CONFIG', 'EMPLOYER', 'NEGATIVE_LIST']),
+  entityType: z.enum(['PRODUCT_CONFIG', 'EMPLOYER', 'NEGATIVE_LIST', 'WORKFLOW']),
   action: z.enum(['CREATE', 'UPDATE', 'DELETE']),
   targetId: z.string().optional(),
   payload: z.unknown(),
@@ -67,6 +68,11 @@ async function prepare(entityType: ChangeEntityType, action: ChangeAction, targe
       summary: `Product configuration v${active.version} → v${active.version + 1}`,
       warnings: check.warnings,
     };
+  }
+
+  if (entityType === 'WORKFLOW') {
+    if (action !== 'UPDATE') throw badRequest('Workflows only support UPDATE');
+    return prepareWorkflowChange(payload);
   }
 
   if (entityType === 'EMPLOYER') {
@@ -157,6 +163,8 @@ async function apply(cr: InstanceType<typeof ChangeRequest>, checker: Actor): Pr
     });
     return String(created._id);
   }
+
+  if (cr.entityType === 'WORKFLOW') return applyWorkflowChange(cr, checker);
 
   if (cr.entityType === 'EMPLOYER') {
     if (cr.action === 'CREATE') {

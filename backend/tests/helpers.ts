@@ -25,6 +25,9 @@ export async function setupDb() {
   }
 }
 
+/** The Authorization header value of a logged-in demo user. */
+export const bearer = (user: string) => `Bearer ${tokens[user]}`;
+
 export const as = (user: string) => ({
   get: (url: string) => request(app).get(url).set('Authorization', `Bearer ${tokens[user]}`),
   post: (url: string, body?: object) => request(app).post(url).set('Authorization', `Bearer ${tokens[user]}`).send(body ?? {}),
@@ -79,7 +82,26 @@ export interface LimitSpec {
   employerCode?: string;
   guarantorNrc: string;
   requestedLimit?: number;
+  payrollAccountNo?: string;
+  /** Declared salary; must be within ±10% of the payroll credits (E06). Default 700,000 (the teacher's 650,000). */
+  declaredIncome?: number;
 }
+
+/** A date `days` ago as YYYY-MM-DD. */
+export const daysAgo = (days: number) => new Date(Date.now() - days * 86_400_000).toISOString().slice(0, 10);
+
+/** Bank account number of a mock core-banking customer (CIF0001001 → 00000100101). */
+export const accountOf = (cif: string) => `00${cif.slice(3)}01`;
+
+/** Bank account of the mock customer with NRC number (N)1000xx (CIF00010xx). */
+export const accountForNrc = (nrc: string) => accountOf(`CIF0001${nrc.slice(-3)}`);
+
+/** The AYAPay eligibility fields (E03, E05, E11) for an applicant paid into `accountNo`. */
+export const eligibilityFields = (accountNo: string) => ({
+  payrollAccountNo: accountNo,
+  mobileRegisteredOwnName: true,
+  hrLetterDate: daysAgo(10),
+});
 
 /** Runs the full origination flow and returns the active credit limit. */
 export async function createActiveLimit(spec: LimitSpec) {
@@ -90,9 +112,11 @@ export async function createActiveLimit(spec: LimitSpec) {
         employerId: spec.employerCode ? await employerId(spec.employerCode) : undefined,
         employmentType: 'GOVERNMENT', position: 'Teacher', employmentMonths: 84,
       },
-      declaredMonthlyIncome: 700_000, declaredMonthlyObligations: 0,
+      declaredMonthlyIncome: spec.declaredIncome ?? 700_000, declaredMonthlyObligations: 0,
+      ...eligibilityFields(spec.payrollAccountNo ?? accountForNrc(spec.nrc)),
     },
-    requestedLimit: spec.requestedLimit ?? 8_000_000,
+    requestedLimit: spec.requestedLimit ?? 3_000_000,
+    tenorMonths: 24,
   });
   expect(c.status, JSON.stringify(c.body)).toBe(201);
   const id = c.body._id;

@@ -24,13 +24,25 @@ export interface Applicant {
   employment: {
     employerId?: string | null;
     employerName?: string;
+    /** SALARIED, GOVERNMENT, SELF_EMPLOYED, PART_TIME or PAID_VOLUNTEER. */
     employmentType: string;
     position?: string;
-    employmentMonths: number;
+    employmentMonths?: number | null;
+    /** YYYY-MM-DD dates (E07, E08). */
+    joinDate?: string | null;
+    previousJobStart?: string | null;
+    previousJobEnd?: string | null;
+    contractEndDate?: string | null;
   };
   declaredMonthlyIncome: number;
   declaredMonthlyObligations: number;
   documentedMonthlyIncome?: number | null;
+  /** AYA Bank account (11 digits) or AYAPay wallet the salary is paid into (E02, E04, E05). */
+  payrollAccountNo?: string | null;
+  /** E03: the mobile number is registered in the applicant's own name. */
+  mobileRegisteredOwnName?: boolean | null;
+  /** E11: date of the HR confirmation letter. */
+  hrLetterDate?: string | null;
 }
 
 export interface Guarantor {
@@ -60,13 +72,30 @@ export interface AppDocument {
   verifiedBy?: Actor;
   verifiedAt?: string;
   remark?: string;
+  /** The DOCUMENT_VERIFICATION workflow run for this document. */
+  verification?: WorkflowRun;
 }
 
-export interface ApprovalStep {
+/** A sign-off by one checker on a workflow step. */
+export interface StepApproval {
+  userId: string;
+  name: string;
+  at: string;
+  comment?: string;
+  approvedLimit?: number;
+}
+
+/** One step of a workflow run (application approval, document verification, limit action). */
+export interface RunStep {
   seq: number;
   name: string;
+  /** First allowed role (kept for older screens). */
   role: string;
+  roles: string[];
+  approvalsRequired: number;
+  canReduceLimit?: boolean;
   status: 'WAITING' | 'PENDING' | 'APPROVED' | 'RETURNED' | 'REJECTED';
+  approvals: StepApproval[];
   actedBy?: Actor;
   actedAt?: string;
   comment?: string;
@@ -74,9 +103,20 @@ export interface ApprovalStep {
   approvedLimit?: number;
 }
 
+export interface WorkflowRun {
+  workflowVersion: number;
+  routeName: string;
+  currentStep: number;
+  steps: RunStep[];
+}
+
+export type ApprovalStep = RunStep;
+
 export interface ApprovalRound {
   round: number;
+  /** Name of the APPLICATION_APPROVAL workflow route used. */
   tierName: string;
+  workflowVersion?: number;
   proposedLimit: number;
   startedAt: string;
   endedAt?: string;
@@ -96,6 +136,25 @@ export interface RuleResult {
   applicable: boolean;
   passed: boolean;
   note?: string;
+  rejectCode?: string;
+  messageEn?: string;
+  messageMy?: string;
+}
+
+/** Customer-facing result of the AYAPay eligibility rules E01–E14. */
+export interface EligibilityOutcome {
+  eligible: boolean;
+  referred: boolean;
+  /** Failed rules in rule order. */
+  failures: RuleResult[];
+  rejectCodes: string[];
+  messages: { rejectCode: string; en: string; my: string }[];
+  eligibleAmount: number;
+  offeredAmount: number;
+  reducedOffer: boolean;
+  /** "Eligible up to {amount}" message, when eligible. */
+  messageEn: string | null;
+  messageMy: string | null;
 }
 
 export interface GuarantorCheck {
@@ -137,18 +196,22 @@ export interface Assessment {
     rawLimit: number;
     finalLimit: number;
     belowMinimum: boolean;
+    /** E14 amount before comparing with the request. */
+    eligibleAmount: number;
+    reducedOffer: boolean;
     monthlyObligations: number;
     bufferedObligations: number;
-    dbrCapPct: number;
+    maxInstalmentPct: number;
     maxInstalment: number;
+    stressRatePct: number;
     instalmentAtFullDraw: number;
-    dbrAtFullDrawPct: number | null;
-    assumedTenorMonths: number;
+    instalmentsToIncomePct: number | null;
+    tenorMonths: number;
   };
+  eligibility: EligibilityOutcome;
   recommendation: 'APPROVE' | 'REFER' | 'DECLINE';
   autoDecline: boolean;
   reasons: { code: string; message: string }[];
-  approvalTier: { name: string; steps: { name: string; role: string }[] } | null;
 }
 
 export interface Application {
@@ -160,6 +223,8 @@ export interface Application {
   maker: Actor & { branchCode?: string };
   applicant: Applicant;
   requestedLimit: number;
+  /** E09: loan tenor in months. */
+  tenorMonths?: number | null;
   purpose?: string;
   guarantors: Guarantor[];
   documents: AppDocument[];
@@ -187,7 +252,7 @@ export type ApplicationSummary = Pick<
 > & {
   applicant: Pick<Applicant, 'fullName' | 'nrc'>;
   assessment?: { segment: string; score: { grade: string; total: number }; recommendation: string; limit: { finalLimit: number } };
-  approval?: { tierName: string; currentStep: number; steps: Pick<ApprovalStep, 'name' | 'role' | 'status'>[] };
+  approval?: { tierName: string; currentStep: number; steps: Pick<ApprovalStep, 'name' | 'role' | 'roles' | 'status' | 'approvalsRequired' | 'approvals'>[] };
   finalDecision?: { approvedLimit: number };
   offer?: { limit: number; expiresAt: string };
 };
@@ -246,6 +311,14 @@ export interface CreditLimit {
   };
   openReview: { _id: string; reviewNumber: string; status: string } | null;
   reviews?: LimitReview[];
+  /** A manual freeze, unfreeze or cancel waiting for the LIMIT_ACTION workflow's checkers. */
+  pendingAction?: {
+    action: 'FREEZE' | 'UNFREEZE' | 'CANCEL';
+    reason: string;
+    requestedBy: Actor;
+    requestedAt: string;
+    run: WorkflowRun;
+  } | null;
 }
 
 export type ReviewAction = 'NO_CHANGE' | 'DECREASE' | 'INCREASE' | 'FREEZE' | 'UNFREEZE' | 'CANCEL';
@@ -275,7 +348,7 @@ export interface LimitReview {
   recommendation: { action: ReviewAction; proposedLimit: number; maxEligibleLimit: number; reasons: { code: string; message: string }[] };
   autoAction?: { action: string; at: string };
   status: 'CLOSED' | 'PENDING_DECISION' | 'PROPOSED' | 'APPLIED' | 'SUPERSEDED';
-  proposal?: { action: ReviewAction; newLimit?: number; comment: string; by: Actor; at: string };
+  proposal?: { action: ReviewAction; newLimit?: number; comment: string; by: Actor; at: string; run?: WorkflowRun };
   decision?: { outcome: string; comment?: string; by: Actor; at: string };
   rejectedProposals: { action: ReviewAction; newLimit?: number; comment: string; by: Actor; rejectedBy: Actor; rejectedAt: string }[];
   closedNote?: string;
@@ -284,7 +357,7 @@ export interface LimitReview {
 export interface ChangeRequest {
   _id: string;
   requestNumber: string;
-  entityType: 'PRODUCT_CONFIG' | 'EMPLOYER' | 'NEGATIVE_LIST';
+  entityType: 'PRODUCT_CONFIG' | 'EMPLOYER' | 'NEGATIVE_LIST' | 'WORKFLOW';
   action: 'CREATE' | 'UPDATE' | 'DELETE';
   targetId?: string;
   payload: unknown;
@@ -298,4 +371,62 @@ export interface ChangeRequest {
   checkerComment?: string;
   decidedAt?: string;
   createdAt: string;
+}
+
+// ---------------------------------------------------------------- workflows
+
+export type WorkflowKey = 'APPLICATION_APPROVAL' | 'DOCUMENT_VERIFICATION' | 'LIMIT_ACTION';
+
+export interface Condition {
+  fact: string;
+  operator: 'eq' | 'neq' | 'gt' | 'gte' | 'lt' | 'lte' | 'in' | 'notIn' | 'between';
+  value: unknown;
+}
+
+export interface WorkflowStepDef {
+  name: string;
+  roles: string[];
+  /** Number of different people who must sign (1–5). */
+  approvals: number;
+  canReduceLimit?: boolean;
+}
+
+export interface WorkflowRoute {
+  name: string;
+  /** All must hold. Empty = catch-all (must be the last route). */
+  when: Condition[];
+  /** LIMIT_ACTION only: who may request the action. */
+  makerRoles?: string[];
+  steps: WorkflowStepDef[];
+}
+
+export interface WorkflowDefinition {
+  key: WorkflowKey;
+  name: string;
+  description?: string;
+  routes: WorkflowRoute[];
+}
+
+export interface ActiveWorkflow {
+  key: WorkflowKey;
+  /** 0 = built-in default, never changed. */
+  version: number;
+  definition: WorkflowDefinition;
+  pendingChange: { _id: string; requestNumber: string; maker: Actor; createdAt: string } | null;
+}
+
+export interface WorkflowFact {
+  key: string;
+  label: string;
+  kind: 'number' | 'boolean' | 'enum' | 'text';
+  values?: string[];
+  unit?: string;
+}
+
+export interface WorkflowCatalogue {
+  facts: Record<WorkflowKey, WorkflowFact[]>;
+  operators: Condition['operator'][];
+  roles: string[];
+  ruleCodes: { code: string; description: string }[];
+  documentTypes: { type: string; label: string }[];
 }

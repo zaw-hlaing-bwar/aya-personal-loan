@@ -14,7 +14,6 @@ export interface ProposalCheck {
 }
 
 const NUMERIC_OPS = new Set(['gt', 'gte', 'lt', 'lte']);
-const APPROVER_ROLES = new Set<string>(['BRANCH_MANAGER', 'CREDIT_ANALYST', 'CREDIT_MANAGER', 'CREDIT_HEAD', 'CREDIT_COMMITTEE']);
 
 interface RuleShape {
   fact: string;
@@ -39,6 +38,10 @@ function checkRule(base: string, r: RuleShape, allowReview: boolean, errors: Iss
   const def = checkFactUse(`${base}.fact`, r.fact, allowReview, errors);
   if (!def) return;
   const values = Array.isArray(r.value) ? r.value : [r.value];
+  if (r.operator === 'between') {
+    if (def.kind !== 'number') errors.push({ path: `${base}.operator`, message: `"${def.label}" is not a number, so "between" does not fit` });
+    return; // the schema checks [min, max]
+  }
   if (NUMERIC_OPS.has(r.operator)) {
     if (def.kind !== 'number') errors.push({ path: `${base}.operator`, message: `"${def.label}" is not a number, so use equals / one of` });
     else if (typeof r.value !== 'number') errors.push({ path: `${base}.value`, message: 'Enter a number' });
@@ -78,8 +81,17 @@ export function checkProposal(payload: unknown): ProposalCheck {
   const errors: Issue[] = [];
   const warnings: Issue[] = [];
 
-  p.rules.forEach((r, i) => checkRule(`rules.${i}`, r, false, errors));
-  p.review.rules.forEach((r, i) => checkRule(`review.rules.${i}`, r, true, errors));
+  p.rules.forEach((r, i) => {
+    checkRule(`rules.${i}`, r, false, errors);
+    (r.when ?? []).forEach((c, j) => checkRule(`rules.${i}.when.${j}`, c, false, errors));
+    if (r.enabled && r.severity === 'KNOCKOUT' && (!r.rejectCode || !r.messageEn || !r.messageMy)) {
+      warnings.push({ path: `rules.${i}.rejectCode`, message: `${r.code} has no reject code or customer message in both languages` });
+    }
+  });
+  p.review.rules.forEach((r, i) => {
+    checkRule(`review.rules.${i}`, r, true, errors);
+    (r.when ?? []).forEach((c, j) => checkRule(`review.rules.${i}.when.${j}`, c, true, errors));
+  });
 
   p.scorecard.attributes.forEach((a, i) => {
     const def = checkFactUse(`scorecard.attributes.${i}.fact`, a.fact, false, errors);
@@ -110,6 +122,9 @@ export function checkProposal(payload: unknown): ProposalCheck {
       warnings.push({ path: `limits.segmentCaps.${seg}`, message: `${seg} cap is above the product maximum, so the maximum applies` });
     }
   }
+  for (const m of ['eligibleMessageEn', 'eligibleMessageMy'] as const) {
+    if (!p.eligibility[m].includes('{amount}')) warnings.push({ path: `eligibility.${m}`, message: 'Message does not show {amount}' });
+  }
   if (p.limits.minLimit % p.limits.roundingUnit !== 0) {
     warnings.push({ path: 'limits.minLimit', message: 'Minimum limit is not a multiple of the rounding unit' });
   }
@@ -121,16 +136,9 @@ export function checkProposal(payload: unknown): ProposalCheck {
       warnings.push({ path: `decision.autoDeclineGrades`, message: `Grade ${g} is recommended for approval but also auto-declined` });
     }
   }
-  p.approval.tiers.forEach((t, i) => {
-    t.steps.forEach((s, j) => {
-      if (!APPROVER_ROLES.has(s.role)) {
-        warnings.push({ path: `approval.tiers.${i}.steps.${j}.role`, message: `${s.role} is not usually an approver` });
-      }
-    });
-  });
   const disabled = p.rules.filter((r) => !r.enabled).length;
   if (disabled) warnings.push({ path: 'rules', message: `${disabled} policy rule(s) are switched off` });
-  if (!p.rules.some((r) => r.enabled && r.fact === 'screening.negativeListHit')) {
+  if (!p.rules.some((r) => r.enabled && ['screening.negativeListHit', 'screening.watchlistHit'].includes(r.fact))) {
     warnings.push({ path: 'rules', message: 'No active rule checks the negative list' });
   }
   if (!p.review.enabled) warnings.push({ path: 'review.enabled', message: 'Periodic review is switched off' });

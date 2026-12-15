@@ -39,7 +39,11 @@ describe('settings form support', () => {
     const ok = await as('risk1').post('/api/change-requests', { entityType: 'PRODUCT_CONFIG', action: 'UPDATE', payload: params, comment: 'test' });
     expect(ok.status).toBe(201);
     const cr = (await as('risk2').get(`/api/change-requests/${ok.body._id}`)).body;
-    expect(cr.warnings).toEqual([{ path: 'pricing.annualRatePctByGrade.E', message: expect.stringContaining('above the ceiling') }]);
+    // The default rule set keeps E01_MATURITY switched off until the policy is confirmed.
+    expect(cr.warnings).toEqual([
+      { path: 'pricing.annualRatePctByGrade.E', message: expect.stringContaining('above the ceiling') },
+      { path: 'rules', message: '1 policy rule(s) are switched off' },
+    ]);
   });
 });
 
@@ -61,7 +65,7 @@ describe('impact preview', () => {
 
   it('shows lower limits and changed decisions under stricter settings, without saving anything', async () => {
     const p = await active();
-    p.incomeMultipleByGrade = { A: 2, B: 2, C: 2, D: 2, E: 0 };
+    p.eligibility.salaryMultiple = 2; // E14: 2 x salary instead of 5 x
     let r = await as('risk1').post('/api/config/product/impact', { params: p });
     expect(r.body.changed).toBe(1);
     expect(r.body.limitDown).toBe(1);

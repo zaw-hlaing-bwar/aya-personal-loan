@@ -1,31 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { buildFacts, determineSegment, runAssessment } from '../src/modules/assessment/engine.js';
-import type { AssessmentInput } from '../src/modules/assessment/engine.js';
-import { deriveFeatures } from '../src/modules/assessment/features.js';
-import { MockCoreBankingAdapter } from '../src/modules/corebanking/mockCoreBanking.js';
 import { defaultProductParams as P } from '../src/modules/config/defaultProductConfig.js';
 import { FACTS } from '../src/modules/config/facts.js';
 import { checkProposal } from '../src/modules/config/proposalChecks.js';
 import { reviewFacts } from '../src/modules/reviews/review.engine.js';
+import { NOW, inputFor } from './fixtures.js';
 
-const NOW = new Date('2026-12-15T10:00:00Z');
-const cbsMock = new MockCoreBankingAdapter(() => NOW);
+const sampleInput = () => inputFor('12/BAHANA(N)100001', { employer: null });
 
-async function sampleInput(): Promise<AssessmentInput> {
-  return {
-    now: NOW,
-    configVersion: 1,
-    applicant: {
-      age: 38, employmentMonths: 60, residenceYears: 6, dependents: 2,
-      declaredMonthlyIncome: 700_000, declaredMonthlyObligations: 0, documentedMonthlyIncome: null,
-    },
-    requestedLimit: 5_000_000,
-    employer: null,
-    cbs: deriveFeatures(await cbsMock.findCustomerByNrc('12/BAHANA(N)100001'), NOW),
-    screening: { negativeListHit: false, negativeListMatches: [], sanctionsHit: false, sanctionsMatches: [] },
-    guarantors: [],
-  };
-}
+const idx = (code: string) => P.rules.findIndex((r) => r.code === code);
 
 describe('fact catalogue', () => {
   it('lists exactly the facts the engines produce (except the customer id)', async () => {
@@ -42,16 +25,17 @@ describe('fact catalogue', () => {
     expect(FACTS.map((f) => f.key).sort()).toEqual(produced.sort());
     // and the application-scope ones are what buildFacts makes
     const seg = determineSegment(input.cbs, input.employer, P);
-    const appKeys = Object.keys(buildFacts(seg, a.income, input)).filter((k) => k !== 'cbs.customerId');
+    const appKeys = Object.keys(buildFacts(seg, a.income, input, P)).filter((k) => k !== 'cbs.customerId');
     expect(FACTS.filter((f) => f.scope === 'application').map((f) => f.key).sort()).toEqual(appKeys.sort());
   });
 });
 
 describe('checkProposal', () => {
-  it('accepts the default configuration with no warnings', () => {
+  it('accepts the default configuration; the only warning is the rule switched off until confirmed', () => {
     const r = checkProposal(P);
     expect(r.errors).toEqual([]);
-    expect(r.warnings).toEqual([]);
+    expect(r.warnings).toEqual([{ path: 'rules', message: '1 policy rule(s) are switched off' }]);
+    expect(P.rules.filter((x) => !x.enabled).map((x) => x.code)).toEqual(['E01_MATURITY']);
     expect(r.params).not.toBeNull();
   });
 
@@ -73,12 +57,13 @@ describe('checkProposal', () => {
 
   it('rejects values that do not fit the fact', () => {
     const bad = structuredClone(P);
-    bad.rules[0].value = 'twenty'; // applicant.age gte "twenty"
-    bad.rules[4].value = 'no'; // negative list eq "no"
+    bad.rules[idx('E04')].value = 'three'; // payroll months gte "three"
+    bad.rules[idx('E13')].value = 'no'; // watchlist eq "no"
     bad.rules.push({ code: 'SEG', description: 'x', fact: 'segment', operator: 'in', value: ['PAYROLL', 'VIP'], severity: 'REFER', enabled: true });
     bad.rules.push({ code: 'TIER', description: 'x', fact: 'employer.tier', operator: 'gt', value: 1, severity: 'REFER', enabled: true });
+    const n = P.rules.length;
     const errs = checkProposal(bad).errors;
-    expect(errs.map((e) => e.path)).toEqual(['rules.0.value', 'rules.4.value', 'rules.13.value', 'rules.14.operator']);
+    expect(errs.map((e) => e.path)).toEqual([`rules.${idx('E04')}.value`, `rules.${idx('E13')}.value`, `rules.${n}.value`, `rules.${n + 1}.operator`]);
   });
 
   it('allows review facts in review rules', () => {
@@ -104,12 +89,26 @@ describe('checkProposal', () => {
     const p = structuredClone(P);
     p.limits.segmentCaps.NTB = 40_000_000;
     p.pricing.annualRatePctByGrade.E = 20;
-    p.rules[4].enabled = false; // the negative-list rule
+    p.rules[idx('E13')].enabled = false; // the watchlist rule
     const r = checkProposal(p);
     expect(r.errors).toEqual([]);
     expect(r.warnings.map((w) => w.path)).toEqual(
       expect.arrayContaining(['limits.segmentCaps.NTB', 'pricing.annualRatePctByGrade.E', 'rules']),
     );
     expect(r.warnings.some((w) => w.message.includes('negative list'))).toBe(true);
+  });
+
+  it('warns when a knock-out rule has no reject code or customer message', () => {
+    const p = structuredClone(P);
+    delete p.rules[idx('E03')].rejectCode;
+    delete p.rules[idx('E04')].messageMy;
+    const paths = checkProposal(p).warnings.map((w) => w.path);
+    expect(paths).toEqual(expect.arrayContaining([`rules.${idx('E03')}.rejectCode`, `rules.${idx('E04')}.rejectCode`]));
+  });
+
+  it('checks the conditions of a rule like the rule itself', () => {
+    const bad = structuredClone(P);
+    bad.rules[idx('E07')].when = [{ fact: 'employment.type', operator: 'in', value: ['SALARIED', 'ASTRONAUT'] }];
+    expect(checkProposal(bad).errors.map((e) => e.path)).toContain(`rules.${idx('E07')}.when.0.value`);
   });
 });

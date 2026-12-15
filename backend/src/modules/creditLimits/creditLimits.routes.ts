@@ -5,7 +5,7 @@ import { z } from 'zod';
 import { CreditLimit, LIMIT_STATUSES } from '../../models/CreditLimit.js';
 import { notFound } from '../../common/errors.js';
 import { objectIdSchema, parse } from '../../common/validate.js';
-import { changeLimitStatus } from './creditLimits.service.js';
+import { changeLimitStatus, decideLimitAction, withdrawLimitAction } from './creditLimits.service.js';
 import { hasRole } from '../../middleware/auth.js';
 import { Application, OPEN_STATUSES } from '../../models/Application.js';
 import { LimitReview, OPEN_REVIEW_STATUSES } from '../../models/LimitReview.js';
@@ -56,11 +56,14 @@ creditLimitsRouter.get('/', async (req, res) => {
       status: z.enum(LIMIT_STATUSES).optional(),
       q: z.string().max(100).optional(),
       renewalDue: z.enum(['true', 'false']).optional(),
+      /** Limits with a manual action waiting for approval. */
+      pendingAction: z.enum(['true', 'false']).optional(),
     }),
     req.query,
   );
   const filter: Record<string, unknown> = { ...(await branchFilter(req.actor)) };
   if (q.status) filter.status = q.status;
+  if (q.pendingAction === 'true') filter['pendingAction.action'] = { $exists: true };
   if (q.renewalDue === 'true') {
     const { params } = await getActiveConfig();
     filter.status = 'ACTIVE';
@@ -96,9 +99,22 @@ creditLimitsRouter.post('/:id/renew', async (req, res) => {
 });
 
 const reasonBody = z.object({ reason: z.string().min(3).max(1000) });
+// Who may request and who must approve is set by the LIMIT_ACTION workflow.
 for (const op of ['freeze', 'unfreeze', 'cancel'] as const) {
   creditLimitsRouter.post(`/:id/${op}`, async (req, res) => {
     const { reason } = parse(reasonBody, req.body ?? {});
     res.json(await changeLimitStatus(req.actor, parse(objectIdSchema, req.params.id), op, reason));
   });
 }
+const decisionBody = z.object({ comment: z.string().max(1000).optional() });
+creditLimitsRouter.post('/:id/pending-action/approve', async (req, res) => {
+  const { comment } = parse(decisionBody, req.body ?? {});
+  res.json(await decideLimitAction(req.actor, parse(objectIdSchema, req.params.id), 'APPROVE', comment));
+});
+creditLimitsRouter.post('/:id/pending-action/reject', async (req, res) => {
+  const { comment } = parse(decisionBody, req.body ?? {});
+  res.json(await decideLimitAction(req.actor, parse(objectIdSchema, req.params.id), 'REJECT', comment));
+});
+creditLimitsRouter.post('/:id/pending-action/withdraw', async (req, res) => {
+  res.json(await withdrawLimitAction(req.actor, parse(objectIdSchema, req.params.id)));
+});

@@ -34,7 +34,7 @@ describe('portfolio reports', () => {
   beforeAll(async () => {
     await setupDb();
     ({ limit: limitA } = await createActiveLimit({ name: 'Daw Report A', nrc: '12/BAHANA(N)100001', dob: '1986-04-12', employerCode: 'GOV-MOE', guarantorNrc: '12/BAHANA(N)400001' }));
-    ({ limit: limitB, applicationId: appB } = await createActiveLimit({ name: 'U Report B', nrc: '12/KAMAYA(N)100002', dob: '1982-09-30', employerCode: 'MOU-GLT', guarantorNrc: '12/KAMAYA(N)400002', requestedLimit: 4_000_000 }));
+    ({ limit: limitB, applicationId: appB } = await createActiveLimit({ name: 'U Report B', nrc: '12/KAMAYA(N)100002', dob: '1982-09-30', employerCode: 'MOU-GLT', guarantorNrc: '12/KAMAYA(N)400002', requestedLimit: 4_000_000, declaredIncome: 2_400_000 }));
     // Simulate drawdowns reported by servicing, and a second branch.
     await CreditLimit.updateOne({ _id: limitA._id }, { availableLimit: limitA.approvedLimit - 1_000_000 });
     await CreditLimit.updateOne({ _id: limitB._id }, { availableLimit: 0 });

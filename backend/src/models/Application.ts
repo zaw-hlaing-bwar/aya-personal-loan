@@ -1,4 +1,5 @@
 import { Schema, model, InferSchemaType, HydratedDocument } from 'mongoose';
+import { runStepSchema } from './runStep.js';
 
 export const APPLICATION_STATUSES = [
   'DRAFT',
@@ -53,34 +54,27 @@ const documentSchema = new Schema({
   verifiedBy: actorRef,
   verifiedAt: Date,
   remark: String,
-});
-
-const approvalStepSchema = new Schema(
-  {
-    seq: Number,
-    name: String,
-    role: String,
-    status: { type: String, enum: ['WAITING', 'PENDING', 'APPROVED', 'RETURNED', 'REJECTED'], default: 'WAITING' },
-    actedBy: actorRef,
-    actedAt: Date,
-    comment: String,
-    reasonCode: String,
-    /** Limit this approver signed off on (may be lower than the previous step's). */
-    approvedLimit: Number,
+  /** Document verification workflow run: VERIFIED once every step has its checkers. */
+  verification: {
+    workflowVersion: Number,
+    routeName: String,
+    currentStep: { type: Number, default: 0 },
+    steps: [runStepSchema],
   },
-  { _id: false },
-);
+});
 
 const approvalRoundSchema = new Schema(
   {
     round: Number,
+    /** Name of the approval workflow route (formerly the approval tier). */
     tierName: String,
+    workflowVersion: Number,
     proposedLimit: Number,
     startedAt: Date,
     endedAt: Date,
     outcome: { type: String, enum: ['IN_PROGRESS', 'APPROVED', 'RETURNED', 'REJECTED', 'WITHDRAWN'] },
     currentStep: Number,
-    steps: [approvalStepSchema],
+    steps: [runStepSchema],
   },
   { _id: false },
 );
@@ -101,10 +95,22 @@ const applicantSchema = new Schema(
     employment: {
       employerId: { type: Schema.Types.ObjectId, ref: 'Employer' },
       employerName: String,
-      employmentType: { type: String, enum: ['SALARIED', 'GOVERNMENT', 'SELF_EMPLOYED'] },
+      employmentType: { type: String, enum: ['SALARIED', 'GOVERNMENT', 'SELF_EMPLOYED', 'PART_TIME', 'PAID_VOLUNTEER'] },
       position: String,
       employmentMonths: { type: Number, default: 0 },
+      /** E07: current job start; when under 2 years, the previous job's dates are needed. */
+      joinDate: Date,
+      previousJobStart: Date,
+      previousJobEnd: Date,
+      /** E08: part-time and paid volunteers only. */
+      contractEndDate: Date,
     },
+    /** E05: 11-digit AYA Bank account or AYAPay wallet the salary is paid into. */
+    payrollAccountNo: String,
+    /** E03: confirmed with the mobile operator / by the officer. */
+    mobileRegisteredOwnName: Boolean,
+    /** E11: issue date of the HR confirmation letter. */
+    hrLetterDate: Date,
     declaredMonthlyIncome: { type: Number, required: true },
     /** Monthly debt payments to other lenders, as declared by the customer. */
     declaredMonthlyObligations: { type: Number, default: 0 },
@@ -127,6 +133,8 @@ const applicationSchema = new Schema(
     applicant: { type: applicantSchema, required: true },
 
     requestedLimit: { type: Number, required: true },
+    /** E09: loan tenor chosen by the customer (months). */
+    tenorMonths: Number,
     purpose: String,
 
     guarantors: [guarantorSchema],
@@ -184,6 +192,7 @@ const applicationSchema = new Schema(
 
 applicationSchema.index({ 'guarantors.nrc': 1, status: 1 });
 applicationSchema.index({ 'approval.steps.role': 1, status: 1 });
+applicationSchema.index({ 'approval.steps.roles': 1, status: 1 });
 
 export type ApplicationData = InferSchemaType<typeof applicationSchema>;
 export type ApplicationDocument = HydratedDocument<ApplicationData>;

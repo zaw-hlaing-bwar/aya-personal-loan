@@ -1,10 +1,11 @@
 /**
- * Step-by-step approval chain with maker-checker:
+ * Step-by-step approval chain with maker-checker, following the APPLICATION_APPROVAL workflow:
  *  - steps run in order; only the current step can act
- *  - the acting user must hold the step's role
- *  - the maker can never act, and one user can act on only one step per round
+ *  - the acting user must hold one of the step's roles
+ *  - a step needs its number of approvals from different people
+ *  - the maker can never act, and one user signs at most once per round
  *  - every required document must be verified before any approval
- *  - approvers may lower (never raise) the proposed limit, with a comment
+ *  - where the step allows it, approvers may lower (never raise) the limit, with a comment
  */
 import { z } from 'zod';
 import { Actor, actorRef } from '../../common/actor.js';
@@ -16,6 +17,7 @@ import { buildChecklist } from '../assessment/assessment.service.js';
 import { getActiveConfig } from '../config/config.service.js';
 import type { Segment } from '../config/productConfig.schema.js';
 import { loadApplication, pushTimeline } from '../applications/applications.service.js';
+import { approveStep, cannotSign, closeStep, remainingApprovals, type RunStep } from '../workflows/engine.js';
 
 export const approvalActionSchema = z.object({
   action: z.enum(['APPROVE', 'RETURN', 'REJECT']),
@@ -36,22 +38,23 @@ export const DECLINE_REASON_CODES = [
 ] as const;
 
 /** Why this actor may not act on the current step, or null if they may. */
+const stepsOf = (app: ApplicationDocument) => app.approval!.steps as unknown as RunStep[];
+
 export function cannotActReason(actor: Actor, app: ApplicationDocument): string | null {
   if (app.status !== 'PENDING_APPROVAL' || !app.approval) return `Application is ${app.status}`;
-  const step = app.approval.steps[app.approval.currentStep ?? 0];
-  if (!step || step.status !== 'PENDING') return 'No step is waiting for action';
-  if (!actor.roles.includes(step.role!)) return `Current step "${step.name}" requires role ${step.role}`;
-  if (app.maker?.userId === actor.userId) return 'Maker-checker: the maker cannot approve their own application';
-  if (app.approval.steps.some((s) => s.actedBy?.userId === actor.userId)) {
-    return 'You have already acted on another step of this application';
-  }
-  return null;
+  return cannotSign(stepsOf(app), app.approval.currentStep ?? 0, actor, {
+    excluded: [{ userId: app.maker?.userId, reason: 'Maker-checker: the maker cannot approve their own application' }],
+  });
 }
 
-/** The limit currently on the table: the last approver's figure, or the system's proposal. */
+/** The limit currently on the table: the latest approver's figure, or the system's proposal. */
 export function currentProposedLimit(app: ApplicationDocument): number {
-  const approved = app.approval!.steps.filter((s) => s.status === 'APPROVED' && s.approvedLimit != null);
-  return approved.length ? approved[approved.length - 1].approvedLimit! : app.approval!.proposedLimit ?? 0;
+  let limit = app.approval!.proposedLimit ?? 0;
+  for (const s of stepsOf(app)) {
+    for (const a of s.approvals ?? []) if (a.approvedLimit != null) limit = a.approvedLimit;
+    if (!(s.approvals ?? []).length && s.status === 'APPROVED' && s.approvedLimit != null) limit = s.approvedLimit;
+  }
+  return limit;
 }
 
 export async function actOnApproval(actor: Actor, id: string, input: z.infer<typeof approvalActionSchema>) {
@@ -84,7 +87,7 @@ export async function actOnApproval(actor: Actor, id: string, input: z.infer<typ
     const limit = input.approvedLimit ?? proposed;
     if (limit > proposed) throw badRequest(`Approved limit cannot exceed the proposed ${proposed.toLocaleString()}`);
     if (limit < proposed) {
-      if (!p.approval.approverCanReduceLimit) throw badRequest('Approvers cannot change the limit under current policy');
+      if (!step.canReduceLimit) throw badRequest(`The step "${step.name}" cannot change the limit`);
       if (!input.comment?.trim()) throw badRequest('A comment is required when reducing the limit');
     }
     if (limit < p.limits.minLimit) {
@@ -94,12 +97,15 @@ export async function actOnApproval(actor: Actor, id: string, input: z.infer<typ
       throw badRequest(`Limit must be a multiple of ${p.limits.roundingUnit.toLocaleString()}`);
     }
 
-    Object.assign(step, { status: 'APPROVED', actedBy: actorRef(actor), actedAt: now, comment: input.comment, approvedLimit: limit });
-    const isLast = idx === round.steps.length - 1;
+    const steps = stepsOf(app);
+    const r = approveStep(steps, idx, { ...actorRef(actor), at: now, comment: input.comment, approvedLimit: limit });
+    app.markModified('approval.steps');
 
-    if (!isLast) {
-      round.currentStep = idx + 1;
-      round.steps[idx + 1].status = 'PENDING';
+    if (!r.stepDone) {
+      pushTimeline(app, actor, 'STEP_SIGNED', undefined,
+        `${step.name}: ${remainingApprovals(steps[idx])} more approval(s) needed${input.comment ? `. ${input.comment}` : ''}`);
+    } else if (!r.runDone) {
+      round.currentStep = r.next;
       pushTimeline(app, actor, 'STEP_APPROVED', undefined, `${step.name}${input.comment ? `: ${input.comment}` : ''}`);
     } else {
       round.outcome = 'APPROVED';
@@ -121,14 +127,16 @@ export async function actOnApproval(actor: Actor, id: string, input: z.infer<typ
       pushTimeline(app, actor, 'OFFER_ISSUED', 'OFFERED', `Valid until ${addDays(now, p.offer.offerExpiryDays).toISOString().slice(0, 10)}`);
     }
   } else if (input.action === 'RETURN') {
-    Object.assign(step, { status: 'RETURNED', actedBy: actorRef(actor), actedAt: now, comment: input.comment });
+    closeStep(stepsOf(app), idx, 'RETURNED', { ...actorRef(actor), at: now, comment: input.comment });
+    app.markModified('approval.steps');
     round.outcome = 'RETURNED';
     round.endedAt = now;
     pushTimeline(app, actor, 'RETURNED_TO_MAKER', 'RETURNED', `${step.name}: ${input.comment}`);
   } else {
     const code = input.reasonCode ?? 'OTHER';
     if (!(DECLINE_REASON_CODES as readonly string[]).includes(code)) throw badRequest(`Unknown reason code ${code}`);
-    Object.assign(step, { status: 'REJECTED', actedBy: actorRef(actor), actedAt: now, comment: input.comment, reasonCode: code });
+    closeStep(stepsOf(app), idx, 'REJECTED', { ...actorRef(actor), at: now, comment: input.comment }, code);
+    app.markModified('approval.steps');
     round.outcome = 'REJECTED';
     round.endedAt = now;
     app.finalDecision = {
@@ -141,8 +149,8 @@ export async function actOnApproval(actor: Actor, id: string, input: z.infer<typ
   await app.save();
   await audit(actor, `APPROVAL_${input.action}`, 'Application', id, {
     step: step.name,
-    role: step.role,
-    approvedLimit: step.approvedLimit,
+    roles: step.roles,
+    approvedLimit: input.action === 'APPROVE' ? currentProposedLimit(app) : undefined,
     reasonCode: input.reasonCode,
     comment: input.comment,
   });

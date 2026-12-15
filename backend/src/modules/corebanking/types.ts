@@ -10,7 +10,9 @@ export interface CbsTransaction {
 
 export interface CbsAccount {
   accountNo: string;
-  type: 'SAVINGS' | 'CURRENT';
+  /** WALLET = AYAPay wallet; salary credited there counts as AYAPay payroll. */
+  type: 'SAVINGS' | 'CURRENT' | 'WALLET';
+  status: 'ACTIVE' | 'DORMANT' | 'CLOSED';
   openedAt: string;
   currentBalance: number;
   /** Month-end balance per calendar month, oldest first. Format YYYY-MM. */
@@ -42,6 +44,17 @@ export interface CbsCustomer {
   facilities: CbsFacility[];
 }
 
+export interface CbsAccountLookup {
+  accountNo: string;
+  type: CbsAccount['type'];
+  status: CbsAccount['status'];
+  customerId: string;
+  holderName: string;
+  holderNrc: string;
+}
+
 export interface CoreBankingAdapter {
   findCustomerByNrc(nrc: string): Promise<CbsCustomer | null>;
+  /** Looks up an account by number (E05: payroll account exists and is active; E02: holder NRC). */
+  findAccount(accountNo: string): Promise<CbsAccountLookup | null>;
 }

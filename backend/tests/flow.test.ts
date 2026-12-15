@@ -29,6 +29,11 @@ async function employerId(code: string) {
   return res.body.find((e: { code: string }) => e.code === code)._id as string;
 }
 
+const daysAgo = (days: number) => new Date(Date.now() - days * 86_400_000).toISOString().slice(0, 10);
+
+/** Mock core-banking customers have NRC numbers (N)1000xx and bank accounts 000001 0xx 01. */
+const accountForNrc = (nrc: string) => `000001${nrc.slice(-3)}01`;
+
 function applicantFor(nrc: string, name: string, dob: string, employer?: string) {
   return {
     applicant: {
@@ -36,8 +41,10 @@ function applicantFor(nrc: string, name: string, dob: string, employer?: string)
       residenceYears: 6, dependents: 1,
       employment: { employerId: employer, employmentType: 'GOVERNMENT', position: 'Teacher', employmentMonths: 84 },
       declaredMonthlyIncome: 700_000, declaredMonthlyObligations: 0,
+      payrollAccountNo: accountForNrc(nrc), mobileRegisteredOwnName: true, hrLetterDate: daysAgo(10),
     },
-    requestedLimit: 8_000_000,
+    requestedLimit: 3_000_000,
+    tenorMonths: 24,
     purpose: 'Home improvement',
   };
 }
@@ -205,18 +212,20 @@ describe('payroll application: full happy path with step-by-step approval', () =
 describe('return to maker and resubmission', () => {
   it('starts a new approval round after resubmission', async () => {
     const c = await as('officer1').post('/api/applications', {
-      ...applicantFor('12/DAGAMA(N)100004', 'Ko Min Thu', '1990-07-05'),
+      ...applicantFor('12/MAYAKA(N)100009', 'Ko Aung Myo Min', '1993-03-08'),
       requestedLimit: 3_000_000,
     });
     const id = c.body._id;
     const patched = await as('officer1').patch(`/api/applications/${id}`, { applicant: { declaredMonthlyIncome: 1_200_000, employment: { employmentType: 'SALARIED', employmentMonths: 40 } } });
     // A partial update must not reset fields it did not mention.
-    expect(patched.body.applicant).toMatchObject({ declaredMonthlyIncome: 1_200_000, dependents: 1, residenceYears: 6 });
+    expect(patched.body.applicant).toMatchObject({ declaredMonthlyIncome: 1_200_000, dependents: 1, residenceYears: 6, payrollAccountNo: '00000100901' });
+    // Salary is paid into the AYAPay wallet: use it as the payroll account.
+    await as('officer1').patch(`/api/applications/${id}`, { applicant: { payrollAccountNo: '70001009001' } });
     await as('officer1').post(`/api/applications/${id}/guarantors`, guarantor('12/BAHANA(N)200002'));
     await uploadRequired('officer1', id);
     let r = await as('officer1').post(`/api/applications/${id}/submit`);
     expect(r.body.status, JSON.stringify(r.body)).toBe('PENDING_APPROVAL');
-    expect(r.body.assessment.segment).toBe('ETB');
+    expect(r.body.assessment.segment).toBe('PAYROLL');
 
     expect((await as('bm1').post(`/api/applications/${id}/approval`, { action: 'RETURN' })).status).toBe(400);
     r = await as('bm1').post(`/api/applications/${id}/approval`, { action: 'RETURN', comment: 'Please attach a clearer payslip' });
@@ -239,7 +248,7 @@ describe('knock-outs', () => {
     const r = await as('officer1').post(`/api/applications/${id}/submit`);
     expect(r.body.status).toBe('DECLINED');
     expect(r.body.finalDecision.auto).toBe(true);
-    expect(r.body.finalDecision.reasons.join()).toContain('NO_CURRENT_DPD');
+    expect(r.body.finalDecision.reasons.join()).toContain('E10: [R10]');
   });
 });
 
@@ -262,7 +271,7 @@ describe('maker-checker on configuration and master data', () => {
     await uploadRequired('officer1', id);
     const r = await as('officer1').post(`/api/applications/${id}/submit`);
     expect(r.body.status).toBe('DECLINED');
-    expect(r.body.finalDecision.reasons.join()).toContain('NEGATIVE_LIST');
+    expect(r.body.finalDecision.reasons.join()).toContain('E13: [R13]');
   });
 
   it('product config: invalid change is refused; valid change creates a new version after approval', async () => {

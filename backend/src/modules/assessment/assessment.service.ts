@@ -1,5 +1,5 @@
 import { Types } from 'mongoose';
-import { ageOn } from '../../common/money.js';
+import { addMonths, ageOn } from '../../common/money.js';
 import { Application, ApplicationDocument, LIVE_GUARANTEE_STATUSES } from '../../models/Application.js';
 import { CreditLimit } from '../../models/CreditLimit.js';
 import { Employer } from '../../models/Employer.js';
@@ -8,8 +8,9 @@ import type { ProductParams, Segment } from '../config/productConfig.schema.js';
 import { coreBanking } from '../corebanking/mockCoreBanking.js';
 import type { CbsCustomer } from '../corebanking/types.js';
 import { screenPerson } from '../screening/screening.service.js';
-import { Assessment, AssessmentInput, EmployerSnapshot, GuarantorCheck, determineSegment, runAssessment } from './engine.js';
-import { deriveFeatures } from './features.js';
+import { EligibilityInput, fullMonthsBetween } from './eligibility.js';
+import { Assessment, AssessmentInput, EmployerSnapshot, GuarantorCheck, ScreeningResult, determineSegment, runAssessment } from './engine.js';
+import { CbsFeatures, deriveFeatures } from './features.js';
 
 /** The application's employer, or failing that the payroll employer known to core banking. */
 async function resolveEmployer(
@@ -134,7 +135,10 @@ export async function buildAssessmentInput(
   opts: InputOptions = {},
 ): Promise<AssessmentInput> {
   const p = cfg.params;
-  const cbsCustomer = await coreBanking.findCustomerByNrc(app.applicant.nrc);
+  const [cbsCustomer, payrollAccount] = await Promise.all([
+    coreBanking.findCustomerByNrc(app.applicant.nrc),
+    app.applicant.payrollAccountNo ? coreBanking.findAccount(app.applicant.payrollAccountNo) : Promise.resolve(null),
+  ]);
   // A renewal replaces the old limit: neither the old limit (employer cap) nor its
   // application (guarantor's live guarantees) may count against the renewal.
   const exclude = app.renewalOfLimitId ? [app.renewalOfLimitId] : [];
@@ -146,12 +150,19 @@ export async function buildAssessmentInput(
     Promise.all(app.guarantors.map((g) => checkGuarantor(app, g, p, now, excludeApps))),
   ]);
 
+  const cbs = deriveFeatures(cbsCustomer, now);
+  const joinDate = app.applicant.employment?.joinDate ?? null;
+  const employmentMonths = joinDate
+    ? Math.max(0, fullMonthsBetween(joinDate, now))
+    : (app.applicant.employment?.employmentMonths ?? 0) + (opts.extraEmploymentMonths ?? 0);
+
   return {
     now,
     configVersion: cfg.version,
+    eligibility: eligibilityInputFor(app, cbs, screening, payrollAccount, now, opts),
     applicant: {
       age: ageOn(app.applicant.dateOfBirth, now),
-      employmentMonths: (app.applicant.employment?.employmentMonths ?? 0) + (opts.extraEmploymentMonths ?? 0),
+      employmentMonths,
       residenceYears: app.applicant.residenceYears ?? 0,
       dependents: app.applicant.dependents ?? 0,
       declaredMonthlyIncome: app.applicant.declaredMonthlyIncome,
@@ -160,9 +171,50 @@ export async function buildAssessmentInput(
     },
     requestedLimit: opts.requestedLimit ?? app.requestedLimit,
     employer,
-    cbs: deriveFeatures(cbsCustomer, now),
+    cbs,
     screening,
     guarantors,
+  };
+}
+
+/** Rules E01–E14 read the application, the payroll account and core banking through this. */
+export function eligibilityInputFor(
+  app: ApplicationDocument,
+  cbs: CbsFeatures,
+  screening: ScreeningResult,
+  payrollAccount: { status: string; holderNrc: string } | null,
+  now: Date,
+  opts: InputOptions = {},
+): EligibilityInput {
+  const a = app.applicant;
+  const e = a.employment;
+  // Without a join date, the months with the employer given by the officer stand in for it.
+  const joinDate = e?.joinDate ?? (e?.employmentMonths != null ? addMonths(now, -(e.employmentMonths + (opts.extraEmploymentMonths ?? 0))) : null);
+  const uploaded = app.documents.filter((d) => d.owner === 'APPLICANT' && d.status !== 'REJECTED').map((d) => d.type);
+  return {
+    applicationDate: now,
+    dateOfBirth: a.dateOfBirth ?? null,
+    nrc: a.nrc,
+    accountHolderNrc: payrollAccount?.holderNrc ?? null,
+    payrollAccountNo: a.payrollAccountNo ?? null,
+    payrollAccountActive: payrollAccount?.status === 'ACTIVE',
+    mobileRegisteredOwnName: a.mobileRegisteredOwnName ?? null,
+    payrollMonths: cbs.payrollMonths,
+    declaredSalary: a.declaredMonthlyIncome,
+    employmentType: e?.employmentType ?? null,
+    currentJobJoinDate: joinDate,
+    previousJobStart: e?.previousJobStart ?? null,
+    previousJobEnd: e?.previousJobEnd ?? null,
+    contractEndDate: e?.contractEndDate ?? null,
+    tenorMonths: app.tenorMonths ?? null,
+    requestedAmount: opts.requestedLimit ?? app.requestedLimit,
+    existingLoan: cbs.activeFacilityCount > 0,
+    overdueDays: cbs.currentDpd ?? 0,
+    activePersonalLoans: cbs.activePersonalLoans,
+    existingMonthlyInstalments: cbs.internalMonthlyObligations + (a.declaredMonthlyObligations ?? 0),
+    hrLetterDate: a.hrLetterDate ?? null,
+    documentsSubmitted: [...new Set(uploaded)],
+    watchlist: screening.negativeListHit || screening.sanctionsHit,
   };
 }
 

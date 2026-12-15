@@ -18,7 +18,7 @@ changeRequestsRouter.get('/', viewers, async (req, res) => {
   const q = parse(
     z.object({
       status: z.enum(['PENDING', 'APPROVED', 'REJECTED', 'CANCELLED']).optional(),
-      entityType: z.enum(['PRODUCT_CONFIG', 'EMPLOYER', 'NEGATIVE_LIST']).optional(),
+      entityType: z.enum(['PRODUCT_CONFIG', 'EMPLOYER', 'NEGATIVE_LIST', 'WORKFLOW']).optional(),
     }),
     req.query,
   );
@@ -26,7 +26,7 @@ changeRequestsRouter.get('/', viewers, async (req, res) => {
   if (q.status) filter.status = q.status;
   if (q.entityType) filter.entityType = q.entityType;
   // Product config payloads are large; leave them out of the list view.
-  res.json(await ChangeRequest.find(filter).select('-payload.params -before.params').sort({ createdAt: -1 }).limit(200).lean());
+  res.json(await ChangeRequest.find(filter).select('-payload.params -before.params -payload.definition -before.definition').sort({ createdAt: -1 }).limit(200).lean());
 });
 
 changeRequestsRouter.get('/:id', viewers, async (req, res) => {

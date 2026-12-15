@@ -9,9 +9,14 @@
 import { ageOn } from '../../common/money.js';
 import { Application } from '../../models/Application.js';
 import type { Assessment, AssessmentInput, Recommendation } from '../assessment/engine.js';
+import type { EligibilityInput } from '../assessment/eligibility.js';
 import { runAssessment } from '../assessment/engine.js';
 import { guarantorReasons } from '../assessment/assessment.service.js';
 import type { ProductParams } from './productConfig.schema.js';
+import { applicationFacts } from '../workflows/facts.js';
+import { selectRoute } from '../workflows/engine.js';
+import { getActiveWorkflow } from '../workflows/workflow.service.js';
+import type { WorkflowDefinition } from '../workflows/workflow.schema.js';
 
 export interface ImpactOutcome {
   recommendation: Recommendation;
@@ -58,6 +63,7 @@ type StoredApp = {
   applicationNumber: string;
   status: string;
   requestedLimit: number;
+  type?: string | null;
   applicant: {
     fullName: string;
     nrc: string;
@@ -67,7 +73,7 @@ type StoredApp = {
     declaredMonthlyIncome: number;
     declaredMonthlyObligations?: number | null;
     documentedMonthlyIncome?: number | null;
-    employment?: { employmentMonths?: number | null } | null;
+    employment?: { employmentMonths?: number | null; employmentType?: string | null } | null;
   };
   assessment: Assessment;
 };
@@ -76,9 +82,11 @@ type StoredApp = {
 export function inputFromStored(app: StoredApp, p: ProductParams): AssessmentInput {
   const a = app.assessment;
   const now = new Date(a.runAt);
+  if (!a.eligibilityInput) throw new Error('Assessment saved before eligibility rules E01–E14');
   return {
     now,
     configVersion: a.configVersion,
+    eligibility: reviveDates(a.eligibilityInput),
     applicant: {
       age: ageOn(app.applicant.dateOfBirth, now),
       employmentMonths: (a.facts['applicant.employmentMonths'] as number | undefined) ?? app.applicant.employment?.employmentMonths ?? 0,
@@ -99,20 +107,38 @@ export function inputFromStored(app: StoredApp, p: ProductParams): AssessmentInp
   };
 }
 
-function outcome(a: Assessment): ImpactOutcome {
+const DATE_KEYS = ['applicationDate', 'dateOfBirth', 'currentJobJoinDate', 'previousJobStart', 'previousJobEnd', 'contractEndDate', 'hrLetterDate'] as const;
+/** Stored snapshots may hold dates as strings (e.g. after JSON round trips). */
+function reviveDates(e: EligibilityInput): EligibilityInput {
+  const out = { ...e };
+  for (const k of DATE_KEYS) {
+    const v = out[k] as Date | string | null;
+    (out as Record<string, unknown>)[k] = v === null || v === undefined ? null : new Date(v);
+  }
+  return out;
+}
+
+function outcome(a: Assessment, app: StoredApp, approval?: WorkflowDefinition): ImpactOutcome {
   return {
+    tier: approval && !a.autoDecline ? selectRoute(approval, applicationFacts(a, app)).name : null,
     recommendation: a.recommendation,
     autoDecline: a.autoDecline,
     grade: a.score.grade,
     score: a.score.total,
     limit: a.recommendation === 'DECLINE' ? 0 : a.limit.finalLimit,
-    tier: a.approvalTier?.name ?? null,
     failedRules: a.ruleResults.filter((r) => r.applicable && !r.passed).map((r) => r.code).sort(),
   };
 }
 
 /** Compares two configurations on the same stored applications. Pure: no database access. */
-export function compareOn(apps: StoredApp[], current: ProductParams, proposed: ProductParams, days: number): ImpactResult {
+export function compareOn(
+  apps: StoredApp[],
+  current: ProductParams,
+  proposed: ProductParams,
+  days: number,
+  /** The active application-approval workflow, to show which route each case would take. */
+  approval?: WorkflowDefinition,
+): ImpactResult {
   const rows: ImpactRow[] = [];
   const decisionCounts = new Map<string, number>();
   let skipped = 0;
@@ -126,8 +152,8 @@ export function compareOn(apps: StoredApp[], current: ProductParams, proposed: P
     try {
       const b = runAssessment(inputFromStored(app, current), current);
       const a = runAssessment(inputFromStored(app, proposed), proposed);
-      before = outcome(b);
-      after = outcome(a);
+      before = outcome(b, app, approval);
+      after = outcome(a, app, approval);
       segment = a.segment;
     } catch {
       skipped++;
@@ -200,5 +226,6 @@ export async function previewImpact(current: ProductParams, proposed: ProductPar
     .sort({ 'assessment.runAt': -1 })
     .limit(IMPACT_MAX_APPLICATIONS)
     .lean()) as unknown as StoredApp[];
-  return compareOn(apps, current, proposed, days);
+  const wf = await getActiveWorkflow('APPLICATION_APPROVAL');
+  return compareOn(apps, current, proposed, days, wf.definition);
 }

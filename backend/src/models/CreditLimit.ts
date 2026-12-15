@@ -1,4 +1,5 @@
 import { Schema, model, InferSchemaType, HydratedDocument } from 'mongoose';
+import { runStepSchema } from './runStep.js';
 
 export const LIMIT_STATUSES = ['ACTIVE', 'FROZEN', 'CANCELLED', 'EXPIRED', 'RENEWED'] as const;
 /** Statuses in which a limit is live (can be drawn or unfrozen) and is reviewed. */
@@ -31,6 +32,20 @@ const creditLimitSchema = new Schema(
     /** Renewal chain. */
     renewalOf: { type: Schema.Types.ObjectId, ref: 'CreditLimit' },
     renewedBy: { type: Schema.Types.ObjectId, ref: 'CreditLimit' },
+    /** A manual freeze / unfreeze / cancel waiting for its checkers (LIMIT_ACTION workflow). */
+    pendingAction: {
+      type: new Schema(
+        {
+          action: { type: String, enum: ['FREEZE', 'UNFREEZE', 'CANCEL'] },
+          reason: String,
+          requestedBy: { userId: String, name: String },
+          requestedAt: Date,
+          run: { workflowVersion: Number, routeName: String, currentStep: { type: Number, default: 0 }, steps: [runStepSchema] },
+        },
+        { _id: false },
+      ),
+      default: undefined,
+    },
     events: [
       {
         _id: false,

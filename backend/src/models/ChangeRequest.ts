@@ -1,6 +1,6 @@
 import { Schema, model } from 'mongoose';
 
-export const CHANGE_ENTITY_TYPES = ['PRODUCT_CONFIG', 'EMPLOYER', 'NEGATIVE_LIST'] as const;
+export const CHANGE_ENTITY_TYPES = ['PRODUCT_CONFIG', 'EMPLOYER', 'NEGATIVE_LIST', 'WORKFLOW'] as const;
 export type ChangeEntityType = (typeof CHANGE_ENTITY_TYPES)[number];
 export const CHANGE_ACTIONS = ['CREATE', 'UPDATE', 'DELETE'] as const;
 export type ChangeAction = (typeof CHANGE_ACTIONS)[number];

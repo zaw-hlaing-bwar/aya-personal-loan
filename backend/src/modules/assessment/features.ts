@@ -1,4 +1,5 @@
 import type { CbsCustomer } from '../corebanking/types.js';
+import { PayrollMonth, PayrollSource, payrollRun } from './eligibility.js';
 
 /** Behavioural features derived from core banking data. null = not available (e.g. new-to-bank). */
 export interface CbsFeatures {
@@ -22,6 +23,12 @@ export interface CbsFeatures {
   maxDpd12m: number | null;
   hasWrittenOff: boolean | null;
   payrollEmployerCode: string | null;
+  /** Salary credits per month for the last 6 complete months, oldest first, with the channel (AYA Bank or AYAPay). */
+  payrollMonths: PayrollMonth[];
+  /** Months in a row with salary, ending last month, both channels combined (rule E04). */
+  payrollConsecutiveMonths: number;
+  /** Active loan facilities at the bank (rule E10). */
+  activePersonalLoans: number;
 }
 
 const LOOKBACK = 6;
@@ -53,12 +60,15 @@ export function deriveFeatures(cbs: CbsCustomer | null, now: Date): CbsFeatures 
       maxDpd12m: null,
       hasWrittenOff: null,
       payrollEmployerCode: null,
+      payrollMonths: window6(now).map((month) => ({ month, amount: 0, source: null })),
+      payrollConsecutiveMonths: 0,
+      activePersonalLoans: 0,
     };
   }
 
   // The last LOOKBACK complete calendar months (the current month is incomplete).
-  const window: string[] = [];
-  for (let i = LOOKBACK; i >= 1; i--) window.push(monthKey(new Date(now.getFullYear(), now.getMonth() - i, 1)));
+  const window = window6(now);
+  const sourceByMonth = new Map<string, PayrollSource>();
 
   const inflowByMonth = new Map<string, number>();
   const salaryByMonth = new Map<string, number>();
@@ -66,6 +76,16 @@ export function deriveFeatures(cbs: CbsCustomer | null, now: Date): CbsFeatures 
   const monthsSeen = new Set<string>();
 
   for (const acc of cbs.accounts) {
+    if (acc.type === 'WALLET') {
+      // AYAPay wallet: only salary credits count (the money is moved to the bank account and counted there).
+      for (const t of acc.transactions) {
+        const m = t.date.slice(0, 7);
+        if (!window.includes(m) || t.direction !== 'CR' || t.category !== 'SALARY') continue;
+        salaryByMonth.set(m, (salaryByMonth.get(m) ?? 0) + t.amount);
+        sourceByMonth.set(m, 'AYAPAY');
+      }
+      continue;
+    }
     for (const b of acc.monthEndBalances) {
       if (!window.includes(b.month)) continue;
       monthsSeen.add(b.month);
@@ -75,7 +95,10 @@ export function deriveFeatures(cbs: CbsCustomer | null, now: Date): CbsFeatures 
       const m = t.date.slice(0, 7);
       if (!window.includes(m) || t.direction !== 'CR') continue;
       inflowByMonth.set(m, (inflowByMonth.get(m) ?? 0) + t.amount);
-      if (t.category === 'SALARY') salaryByMonth.set(m, (salaryByMonth.get(m) ?? 0) + t.amount);
+      if (t.category === 'SALARY') {
+        salaryByMonth.set(m, (salaryByMonth.get(m) ?? 0) + t.amount);
+        if (!sourceByMonth.has(m)) sourceByMonth.set(m, 'AYA_BANK');
+      }
     }
   }
 
@@ -95,6 +118,11 @@ export function deriveFeatures(cbs: CbsCustomer | null, now: Date): CbsFeatures 
   }
 
   const active = cbs.facilities.filter((f) => f.status === 'ACTIVE');
+  const payrollMonths: PayrollMonth[] = window.map((month) => ({
+    month,
+    amount: salaryByMonth.get(month) ?? 0,
+    source: sourceByMonth.get(month) ?? null,
+  }));
   const lastSalaryIdx = window.map((m) => salaryByMonth.has(m)).lastIndexOf(true);
 
   return {
@@ -116,5 +144,14 @@ export function deriveFeatures(cbs: CbsCustomer | null, now: Date): CbsFeatures 
     maxDpd12m: Math.max(0, ...cbs.facilities.map((f) => f.maxDpd12m)),
     hasWrittenOff: cbs.facilities.some((f) => f.status === 'WRITTEN_OFF'),
     payrollEmployerCode: cbs.payroll?.employerCode ?? null,
+    payrollMonths,
+    payrollConsecutiveMonths: payrollRun(payrollMonths),
+    activePersonalLoans: active.filter((f) => f.type === 'LOAN').length,
   };
+}
+
+function window6(now: Date): string[] {
+  const window: string[] = [];
+  for (let i = LOOKBACK; i >= 1; i--) window.push(monthKey(new Date(now.getFullYear(), now.getMonth() - i, 1)));
+  return window;
 }

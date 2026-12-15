@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { Types } from 'mongoose';
 import { Actor, actorRef } from '../../common/actor.js';
 import { badRequest, conflict, forbidden, notFound } from '../../common/errors.js';
-import { DOC_VERIFIER_ROLES, MAKER_ROLES, Role } from '../../common/roles.js';
+import { MAKER_ROLES, Role } from '../../common/roles.js';
 import { nrcSchema } from '../../common/validate.js';
 import {
   Application,
@@ -21,6 +21,10 @@ import { coreBanking } from '../corebanking/mockCoreBanking.js';
 import { storage } from '../documents/storage.js';
 import { assessApplication, buildChecklist, currentSegment } from '../assessment/assessment.service.js';
 import type { Segment } from '../config/productConfig.schema.js';
+import { EMPLOYMENT_TYPES } from '../assessment/eligibility.js';
+import { applicationFacts } from '../workflows/facts.js';
+import { approveStep, buildSteps, cannotSign, closeStep, selectRoute, type RunStep } from '../workflows/engine.js';
+import { getActiveWorkflow } from '../workflows/workflow.service.js';
 
 // ---------------------------------------------------------------- schemas
 
@@ -30,6 +34,7 @@ const address = z.object({
   region: z.string().max(100).optional(),
 });
 const pastDate = z.coerce.date().refine((d) => d < new Date(), 'Must be in the past');
+const optDate = z.coerce.date().optional().nullable();
 const amount = z.number().nonnegative();
 
 export const applicantSchema = z.object({
@@ -48,24 +53,37 @@ export const applicantSchema = z.object({
   employment: z.object({
     employerId: z.string().regex(/^[a-f0-9]{24}$/i).optional().nullable(),
     employerName: z.string().max(200).optional(),
-    employmentType: z.enum(['SALARIED', 'GOVERNMENT', 'SELF_EMPLOYED']),
+    employmentType: z.enum(EMPLOYMENT_TYPES),
     position: z.string().max(200).optional(),
-    employmentMonths: z.number().int().min(0).max(720),
+    /** Optional when joinDate is given: it is then worked out from the date. */
+    employmentMonths: z.number().int().min(0).max(720).optional(),
+    joinDate: optDate,
+    previousJobStart: optDate,
+    previousJobEnd: optDate,
+    contractEndDate: optDate,
   }),
+  // Digits only; the length is checked by rule E05 so that the customer gets its message.
+  payrollAccountNo: z.string().regex(/^\d{1,20}$/, 'Digits only').optional().or(z.literal('')),
+  mobileRegisteredOwnName: z.boolean().optional(),
+  hrLetterDate: optDate,
   declaredMonthlyIncome: amount,
   declaredMonthlyObligations: amount.optional(),
   documentedMonthlyIncome: amount.optional().nullable(),
 });
 
+const tenor = z.number().int().min(1).max(120);
+
 export const createApplicationSchema = z.object({
   applicant: applicantSchema,
   requestedLimit: z.number().positive(),
+  tenorMonths: tenor.optional(),
   purpose: z.string().max(500).optional(),
 });
 
 export const updateApplicationSchema = z.object({
   applicant: applicantSchema.omit({ nrc: true }).partial().optional(),
   requestedLimit: z.number().positive().optional(),
+  tenorMonths: tenor.optional(),
   purpose: z.string().max(500).optional(),
 });
 
@@ -157,6 +175,7 @@ export async function createApplication(actor: Actor, input: z.infer<typeof crea
     maker: { ...actorRef(actor), branchCode: actor.branchCode },
     applicant: { ...input.applicant, cbsCustomerId: cbs?.customerId },
     requestedLimit: input.requestedLimit,
+    tenorMonths: input.tenorMonths,
     purpose: input.purpose,
   });
   pushTimeline(app, actor, 'CREATED', 'DRAFT');
@@ -174,6 +193,7 @@ export async function updateApplication(actor: Actor, id: string, input: z.infer
     app.set('applicant', { ...current, ...input.applicant });
   }
   if (input.requestedLimit !== undefined) app.requestedLimit = input.requestedLimit;
+  if (input.tenorMonths !== undefined) app.tenorMonths = input.tenorMonths;
   if (input.purpose !== undefined) app.purpose = input.purpose;
   pushTimeline(app, actor, 'UPDATED');
   await app.save();
@@ -247,6 +267,7 @@ export async function addDocument(
   if (meta.owner === 'GUARANTOR' && (!meta.guarantorId || !app.guarantors.id(meta.guarantorId))) {
     throw badRequest('guarantorId must reference a guarantor on this application');
   }
+  const verification = await verificationRun(app, meta.type, meta.owner, params);
   const storedName = await storage.save(file.buffer, file.originalname);
   app.documents.push({
     type: meta.type,
@@ -259,6 +280,7 @@ export async function addDocument(
     uploadedBy: actorRef(actor),
     uploadedAt: new Date(),
     status: 'PENDING',
+    verification,
   });
   pushTimeline(app, actor, 'DOCUMENT_UPLOADED', undefined, `${meta.owner} ${meta.type}`);
   try {
@@ -285,28 +307,76 @@ export async function removeDocument(actor: Actor, id: string, docId: string) {
   return app;
 }
 
-/** Checker step for documents: verifier must be neither the uploader nor the maker. */
+/** The DOCUMENT_VERIFICATION workflow route for a document, as a run to store with it. */
+async function verificationRun(app: ApplicationDocument, type: string, owner: string, p: Awaited<ReturnType<typeof getActiveConfig>>['params']) {
+  const wf = await getActiveWorkflow('DOCUMENT_VERIFICATION');
+  const segment = await currentSegment(app, p);
+  const route = selectRoute(wf.definition, {
+    documentType: type,
+    documentOwner: owner,
+    segment,
+    requestedAmount: app.requestedLimit,
+    applicationType: app.type ?? 'NEW',
+  });
+  return { workflowVersion: wf.version, routeName: route.name, currentStep: 0, steps: buildSteps(route) };
+}
+
+/**
+ * Checker steps for documents, following the DOCUMENT_VERIFICATION workflow. The uploader and
+ * the application's maker never verify; each step needs its number of different checkers.
+ * A rejection at any step rejects the document.
+ */
 export async function verifyDocument(
   actor: Actor,
   id: string,
   docId: string,
   input: { status: 'VERIFIED' | 'REJECTED'; remark?: string },
 ) {
-  if (!hasRole(actor, ...DOC_VERIFIER_ROLES)) throw forbidden('You cannot verify documents');
   const app = await loadApplication(actor, id);
   if (!['PENDING_APPROVAL', 'DRAFT', 'RETURNED'].includes(app.status)) {
     throw conflict(`Documents cannot be verified while ${app.status}`);
   }
   const doc = app.documents.id(docId);
   if (!doc) throw notFound('Document');
-  if (doc.uploadedBy?.userId === actor.userId || app.maker?.userId === actor.userId) {
-    throw forbidden('Maker-checker: you cannot verify a document you or your application uploaded');
-  }
+  if (doc.status !== 'PENDING') throw conflict(`Document is already ${doc.status}`);
   if (input.status === 'REJECTED' && !input.remark) throw badRequest('A remark is required when rejecting a document');
-  doc.status = input.status;
-  doc.remark = input.remark;
-  doc.verifiedBy = actorRef(actor);
-  doc.verifiedAt = new Date();
+  if (!doc.verification?.steps?.length) {
+    // Uploaded before workflows: start a run now.
+    doc.set('verification', await verificationRun(app, doc.type, doc.owner, (await getActiveConfig()).params));
+  }
+  const run = doc.verification!;
+  const steps = run.steps as unknown as RunStep[];
+  const current = run.currentStep ?? 0;
+  const reason = cannotSign(steps, current, actor, {
+    excluded: [
+      { userId: doc.uploadedBy?.userId, reason: 'Maker-checker: you cannot verify a document you uploaded' },
+      { userId: app.maker?.userId, reason: 'Maker-checker: you cannot verify documents on your own application' },
+    ],
+  });
+  if (reason) throw forbidden(reason);
+  const signoff = { ...actorRef(actor), at: new Date(), comment: input.remark };
+  let finalStatus: 'VERIFIED' | 'REJECTED' | null = null;
+  if (input.status === 'REJECTED') {
+    closeStep(steps, current, 'REJECTED', signoff);
+    finalStatus = 'REJECTED';
+  } else {
+    const r = approveStep(steps, current, signoff);
+    if (r.runDone) finalStatus = 'VERIFIED';
+    else run.currentStep = r.next;
+  }
+  doc.markModified('verification');
+  if (finalStatus) {
+    doc.status = finalStatus;
+    doc.remark = input.remark;
+    doc.verifiedBy = actorRef(actor);
+    doc.verifiedAt = new Date();
+  } else {
+    const step = steps[run.currentStep ?? 0];
+    pushTimeline(app, actor, 'DOCUMENT_SIGNED', undefined, `${doc.type}: waiting for ${step.name}`);
+    await app.save();
+    await audit(actor, 'DOCUMENT_SIGNED', 'Application', id, { docId, type: doc.type });
+    return app;
+  }
   pushTimeline(app, actor, `DOCUMENT_${input.status}`, undefined, `${doc.type}${input.remark ? `: ${input.remark}` : ''}`);
   await app.save();
   await audit(actor, `DOCUMENT_${input.status}`, 'Application', id, { docId, type: doc.type });
@@ -378,17 +448,23 @@ export async function submitApplication(actor: Actor, id: string, comment?: stri
       assessment.reasons.map((r) => r.code).join(', '),
     );
   } else {
-    const tier = assessment.approvalTier!;
+    const wf = await getActiveWorkflow('APPLICATION_APPROVAL');
+    const route = selectRoute(wf.definition, applicationFacts(assessment, app));
+    const steps = buildSteps(route);
     app.set('approval', {
       round: (app.approvalHistory?.length ?? 0) + 1,
-      tierName: tier.name,
+      tierName: route.name,
+      workflowVersion: wf.version,
       proposedLimit: assessment.limit.finalLimit,
       startedAt: new Date(),
       outcome: 'IN_PROGRESS',
       currentStep: 0,
-      steps: tier.steps.map((s, i) => ({ seq: i + 1, name: s.name, role: s.role, status: i === 0 ? 'PENDING' : 'WAITING' })),
+      steps,
     });
-    pushTimeline(app, actor, 'APPROVAL_STARTED', 'PENDING_APPROVAL', `${tier.name}: ${tier.steps.map((s) => s.role).join(' → ')}`);
+    pushTimeline(
+      app, actor, 'APPROVAL_STARTED', 'PENDING_APPROVAL',
+      `${route.name} (workflow v${wf.version}): ${steps.map((s) => `${s.roles.join('/')}${s.approvalsRequired > 1 ? ` ×${s.approvalsRequired}` : ''}`).join(' → ')}`,
+    );
   }
 
   await app.save();

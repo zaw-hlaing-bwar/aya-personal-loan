@@ -1,14 +1,16 @@
 /**
  * Periodic review of live credit limits.
  *  - The system runs the review (scheduled or on demand) and may auto-freeze.
- *  - A credit analyst proposes the action (maker); a different checker approves it.
- *  - Increases must be approved by the final-step role of the approval tier for the new amount.
+ *  - A maker proposes the action; the LIMIT_ACTION workflow decides who may propose and
+ *    which checkers (and how many) approve it before it is applied.
  */
 import { z } from 'zod';
 import { Actor, SYSTEM_ACTOR, actorRef } from '../../common/actor.js';
 import { addDays } from '../../common/money.js';
 import { badRequest, conflict, forbidden, notFound } from '../../common/errors.js';
-import { REVIEW_CHECKER_ROLES, REVIEW_MAKER_ROLES, REVIEW_RUNNER_ROLES } from '../../common/roles.js';
+import { REVIEW_RUNNER_ROLES } from '../../common/roles.js';
+import { approveStep, cannotSign, closeStep, type RunStep } from '../workflows/engine.js';
+import { assertMaker, routeLimitAction } from '../workflows/limitActions.js';
 import { Application } from '../../models/Application.js';
 import { Types } from 'mongoose';
 import { CreditLimit, CreditLimitDocument, LIVE_LIMIT_STATUSES } from '../../models/CreditLimit.js';
@@ -17,7 +19,7 @@ import { LimitReview, LimitReviewDocument, OPEN_REVIEW_STATUSES, REVIEW_ACTIONS,
 import { hasRole } from '../../middleware/auth.js';
 import { audit } from '../audit/audit.service.js';
 import { buildAssessmentInput } from '../assessment/assessment.service.js';
-import { runAssessment, selectApprovalTier } from '../assessment/engine.js';
+import { runAssessment } from '../assessment/engine.js';
 import { getActiveConfig } from '../config/config.service.js';
 import type { Grade, Segment } from '../config/productConfig.schema.js';
 import { evaluateReview } from './review.engine.js';
@@ -240,29 +242,59 @@ async function validateAction(review: LimitReviewDocument, limit: LimitDoc, acti
 }
 
 export async function proposeReviewAction(actor: Actor, id: string, input: z.infer<typeof proposeSchema>) {
-  if (!hasRole(actor, ...REVIEW_MAKER_ROLES)) throw forbidden('Only credit analysts can propose a review decision');
   const { review, limit } = await loadReview(id);
   if (review.status !== 'PENDING_DECISION') throw conflict(`Review is ${review.status}`);
   await validateAction(review, limit, input.action, input.newLimit);
+  const { route, run } = await routeLimitAction({
+    action: input.action,
+    origin: 'REVIEW',
+    amount: limit.approvedLimit,
+    newAmount: input.newLimit ?? (input.action === 'CANCEL' ? 0 : limit.approvedLimit),
+    segment: limit.segment ?? null,
+    grade: (review.snapshot as { score?: { grade?: string } } | undefined)?.score?.grade ?? limit.grade ?? null,
+  });
+  assertMaker(route, actor);
 
-  review.proposal = { action: input.action, newLimit: input.newLimit, comment: input.comment, by: actorRef(actor), at: new Date() };
-  review.status = 'PROPOSED';
+  const now = new Date();
+  review.set('proposal', { action: input.action, newLimit: input.newLimit, comment: input.comment, by: actorRef(actor), at: now, run });
+  if (run.steps.length === 0) {
+    // The workflow needs no checker for this action.
+    await applyToLimit(limit, input.action, input.newLimit, actor, `Review ${review.reviewNumber}: ${input.comment}`, now);
+    review.decision = { outcome: 'APPROVED', comment: `No approval step (${route.name})`, by: actorRef(actor), at: now };
+    review.status = 'APPLIED';
+  } else {
+    review.status = 'PROPOSED';
+  }
   await review.save();
-  await audit(actor, 'REVIEW_PROPOSED', 'LimitReview', id, { action: input.action, newLimit: input.newLimit });
+  await audit(actor, 'REVIEW_PROPOSED', 'LimitReview', id, { action: input.action, newLimit: input.newLimit, route: route.name });
   return review;
 }
 
 export async function decideReviewAction(actor: Actor, id: string, outcome: 'APPROVE' | 'REJECT', comment?: string) {
-  if (!hasRole(actor, ...REVIEW_CHECKER_ROLES)) throw forbidden('You cannot approve review decisions');
   const { review, limit } = await loadReview(id);
   if (review.status !== 'PROPOSED' || !review.proposal?.action) throw conflict(`Review is ${review.status}`);
-  if (review.proposal.by?.userId === actor.userId) throw forbidden('Maker-checker: you cannot approve your own proposal');
   const action = review.proposal.action as ReviewAction;
   const newLimit = review.proposal.newLimit ?? undefined;
   const now = new Date();
+  if (!review.proposal.run?.steps?.length) {
+    // Proposed before workflows: one checker step for the usual checker roles.
+    const { run } = await routeLimitAction({
+      action, origin: 'REVIEW', amount: limit.approvedLimit, newAmount: newLimit ?? limit.approvedLimit,
+      segment: limit.segment ?? null, grade: limit.grade ?? null,
+    });
+    review.set('proposal.run', run);
+  }
+  const run = review.proposal.run!;
+  const steps = run.steps as unknown as RunStep[];
+  const current = run.currentStep ?? 0;
+  const why = cannotSign(steps, current, actor, {
+    excluded: [{ userId: review.proposal.by?.userId, reason: 'Maker-checker: you cannot approve your own proposal' }],
+  });
+  if (why) throw forbidden(why);
 
   if (outcome === 'REJECT') {
     if (!comment?.trim()) throw badRequest('A comment is required when rejecting');
+    closeStep(steps, current, 'REJECTED', { ...actorRef(actor), at: now, comment });
     review.rejectedProposals.push({ ...review.toObject().proposal, rejectedBy: actorRef(actor), rejectedAt: now, comment });
     review.set('proposal', undefined);
     review.status = 'PENDING_DECISION';
@@ -271,14 +303,16 @@ export async function decideReviewAction(actor: Actor, id: string, outcome: 'APP
     return review;
   }
 
-  const p = await validateAction(review, limit, action, newLimit);
-  if (action === 'INCREASE') {
-    const finalRole = selectApprovalTier(newLimit!, p).steps.at(-1)!.role;
-    if (!actor.roles.includes(finalRole)) {
-      throw forbidden(`An increase to ${newLimit!.toLocaleString()} must be approved by ${finalRole.replace(/_/g, ' ').toLowerCase()}`);
-    }
+  const r = approveStep(steps, current, { ...actorRef(actor), at: now, comment });
+  review.markModified('proposal.run');
+  if (!r.runDone) {
+    run.currentStep = r.next;
+    await review.save();
+    await audit(actor, 'REVIEW_PROPOSAL_SIGNED', 'LimitReview', id, { action, step: steps[current].name });
+    return review;
   }
 
+  await validateAction(review, limit, action, newLimit);
   await applyToLimit(limit, action, newLimit, actor, `Review ${review.reviewNumber}: ${review.proposal.comment}`, now);
   review.decision = { outcome: 'APPROVED', comment, by: actorRef(actor), at: now };
   review.status = 'APPLIED';

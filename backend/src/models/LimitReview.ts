@@ -1,4 +1,5 @@
 import { Schema, model, InferSchemaType, HydratedDocument } from 'mongoose';
+import { runStepSchema } from './runStep.js';
 
 export const REVIEW_ACTIONS = ['NO_CHANGE', 'DECREASE', 'INCREASE', 'FREEZE', 'UNFREEZE', 'CANCEL'] as const;
 export type ReviewAction = (typeof REVIEW_ACTIONS)[number];
@@ -45,6 +46,8 @@ const limitReviewSchema = new Schema(
       comment: String,
       by: actorRef,
       at: Date,
+      /** LIMIT_ACTION workflow run for the proposal. */
+      run: { workflowVersion: Number, routeName: String, currentStep: { type: Number, default: 0 }, steps: [runStepSchema] },
     },
     decision: {
       outcome: { type: String, enum: ['APPROVED', 'REJECTED'] },

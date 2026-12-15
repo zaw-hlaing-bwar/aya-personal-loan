@@ -1,5 +1,4 @@
 import { z } from 'zod';
-import { ROLES } from '../../common/roles.js';
 import { defaultRenewalParams, defaultReviewParams } from './lifecycleDefaults.js';
 
 export const SEGMENTS = ['PAYROLL', 'ETB', 'NTB'] as const;
@@ -10,7 +9,7 @@ export type Grade = (typeof GRADES)[number];
 
 export const EMPLOYER_TIERS = ['GOVERNMENT', 'LISTED', 'MOU_PARTNER', 'SME', 'OTHER'] as const;
 
-export const RULE_OPERATORS = ['eq', 'neq', 'gt', 'gte', 'lt', 'lte', 'in', 'notIn'] as const;
+export const RULE_OPERATORS = ['eq', 'neq', 'gt', 'gte', 'lt', 'lte', 'in', 'notIn', 'between'] as const;
 export type RuleOperator = (typeof RULE_OPERATORS)[number];
 
 const money = z.number().nonnegative();
@@ -21,13 +20,27 @@ const byGrade = <T extends z.ZodTypeAny>(t: T) => z.object({ A: t, B: t, C: t, D
 
 const scalar = z.union([z.number(), z.string(), z.boolean(), z.null()]);
 
-export const ruleSchema = z.object({
-  code: z.string().regex(/^[A-Z0-9_]+$/, 'Rule code must be UPPER_SNAKE_CASE'),
-  description: z.string().min(1),
+/** One check: fact <operator> value. `between` takes [min, max], both inclusive. */
+export const conditionSchema = z.object({
   fact: z.string().min(1),
   operator: z.enum(RULE_OPERATORS),
   value: z.union([scalar, z.array(scalar)]),
+});
+export type Condition = z.infer<typeof conditionSchema>;
+
+const codeRegex = /^[A-Z0-9_]+$/;
+
+export const ruleSchema = conditionSchema.extend({
+  code: z.string().regex(codeRegex, 'Rule code must be UPPER_SNAKE_CASE'),
+  description: z.string().min(1),
   severity: z.enum(['KNOCKOUT', 'REFER']),
+  /** Code reported to the channel and the customer when the rule fails (e.g. R01). Several rules may share one. */
+  rejectCode: z.string().regex(codeRegex, 'Reject code must be UPPER_SNAKE_CASE').optional(),
+  /** Customer message when the rule fails. */
+  messageEn: z.string().optional(),
+  messageMy: z.string().optional(),
+  /** The rule is checked only when every one of these conditions is true. Empty or missing = always. */
+  when: z.array(conditionSchema).optional(),
   /** Empty or missing = applies to all segments. */
   segments: z.array(z.enum(SEGMENTS)).optional(),
   enabled: z.boolean().default(true),
@@ -90,24 +103,14 @@ export const scorecardAttributeSchema = z.discriminatedUnion('type', [
 ]);
 export type ScorecardAttribute = z.infer<typeof scorecardAttributeSchema>;
 
-const approvalStepSchema = z.object({
-  name: z.string().min(1),
-  role: z.enum(ROLES),
-});
-
-const approvalTierSchema = z.object({
-  name: z.string().min(1),
-  /** Upper bound (inclusive) of the recommended limit for this tier. null = no upper bound. */
-  maxAmount: money.nullable(),
-  steps: z.array(approvalStepSchema).min(1, 'Each tier needs at least one approval step'),
-});
-
 const documentRequirementSchema = z.object({
   type: z.string().regex(/^[A-Z0-9_]+$/),
   label: z.string(),
   owner: z.enum(['APPLICANT', 'GUARANTOR']),
   /** Segments for which this document is mandatory. */
   requiredFor: z.array(z.enum(SEGMENTS)),
+  /** Names this document goes by in imported eligibility data (e.g. "nrc", "bills_3m"). */
+  aliases: z.array(z.string()).optional(),
 });
 
 export const productParamsSchema = z
@@ -129,11 +132,21 @@ export const productParamsSchema = z
       roundingUnit: z.number().positive(),
       segmentCaps: bySegment(money),
     }),
-    incomeMultipleByGrade: byGrade(z.number().nonnegative()),
+    /** Eligible amount (rule E14): MIN(product maximum, salaryMultiple × salary), instalments within the salary share. */
+    eligibility: z.object({
+      salaryMultiple: z.number().positive(),
+      /** All monthly instalments, including this loan fully drawn, may take at most this share of salary. */
+      maxInstalmentPctOfSalary: pct,
+      eligibleMessageEn: z.string().min(1),
+      eligibleMessageMy: z.string().min(1),
+      /** Reported when the eligible amount is below the product minimum. */
+      belowMinimumRejectCode: z.string().regex(codeRegex),
+      belowMinimumMessageEn: z.string().min(1),
+      belowMinimumMessageMy: z.string().min(1),
+    }),
     affordability: z.object({
-      /** Tenor assumed when computing the instalment of a fully drawn limit. */
+      /** Tenor used when the application does not give one. */
       assumedTenorMonths: z.number().int().positive(),
-      dbrCapPctByGrade: byGrade(pct),
       incomeHaircutPctBySegment: bySegment(pct),
       /** Added to known obligations because other lenders' debts are invisible (no credit bureau). */
       obligationBufferPct: pct,
@@ -171,11 +184,6 @@ export const productParamsSchema = z
       autoDeclineGrades: z.array(z.enum(GRADES)),
       recommendationByGrade: byGrade(z.enum(['APPROVE', 'REFER', 'DECLINE'])),
     }),
-    approval: z.object({
-      tiers: z.array(approvalTierSchema).min(1),
-      /** Approvers may lower (never raise) the proposed limit. */
-      approverCanReduceLimit: z.boolean(),
-    }),
     review: reviewParamsSchema.default(defaultReviewParams),
     renewal: renewalParamsSchema.default(defaultRenewalParams),
   })
@@ -186,38 +194,14 @@ export const productParamsSchema = z
     if (p.guarantor.minCount > p.guarantor.maxCount) {
       ctx.addIssue({ code: 'custom', path: ['guarantor', 'minCount'], message: 'minCount must be <= maxCount' });
     }
-    const tiers = p.approval.tiers;
-    if (tiers[tiers.length - 1].maxAmount !== null) {
-      ctx.addIssue({
-        code: 'custom',
-        path: ['approval', 'tiers'],
-        message: 'The last approval tier must have maxAmount null (no upper bound)',
-      });
-    }
-    for (let i = 1; i < tiers.length; i++) {
-      const prev = tiers[i - 1].maxAmount;
-      const cur = tiers[i].maxAmount;
-      if (prev === null || (cur !== null && cur <= prev)) {
-        ctx.addIssue({
-          code: 'custom',
-          path: ['approval', 'tiers', i, 'maxAmount'],
-          message: 'Tiers must be ordered by increasing maxAmount',
-        });
-      }
-    }
     const codes = new Set<string>();
     p.rules.forEach((r, i) => {
       if (codes.has(r.code)) {
         ctx.addIssue({ code: 'custom', path: ['rules', i, 'code'], message: `Duplicate rule code ${r.code}` });
       }
       codes.add(r.code);
-      if ((r.operator === 'in' || r.operator === 'notIn') !== Array.isArray(r.value)) {
-        ctx.addIssue({
-          code: 'custom',
-          path: ['rules', i, 'value'],
-          message: 'in/notIn need an array value; other operators need a single value',
-        });
-      }
+      checkCondition(r, ['rules', i], ctx);
+      (r.when ?? []).forEach((c, j) => checkCondition(c, ['rules', i, 'when', j], ctx));
     });
     const reviewCodes = new Set<string>();
     p.review.rules.forEach((r, i) => {
@@ -225,6 +209,8 @@ export const productParamsSchema = z
         ctx.addIssue({ code: 'custom', path: ['review', 'rules', i, 'code'], message: `Duplicate review rule code ${r.code}` });
       }
       reviewCodes.add(r.code);
+      checkCondition(r, ['review', 'rules', i], ctx);
+      (r.when ?? []).forEach((c, j) => checkCondition(c, ['review', 'rules', i, 'when', j], ctx));
     });
     const cutoffs = p.scorecard.gradeCutoffs;
     for (let i = 1; i < cutoffs.length; i++) {
@@ -247,3 +233,21 @@ export const productParamsSchema = z
   });
 
 export type ProductParams = z.infer<typeof productParamsSchema>;
+
+function checkCondition(c: Condition, path: (string | number)[], ctx: z.RefinementCtx) {
+  const list = c.operator === 'in' || c.operator === 'notIn';
+  if (c.operator === 'between') {
+    const v = c.value;
+    if (!Array.isArray(v) || v.length !== 2 || typeof v[0] !== 'number' || typeof v[1] !== 'number') {
+      ctx.addIssue({ code: 'custom', path: [...path, 'value'], message: 'between needs two numbers: [min, max]' });
+    } else if (v[0] > v[1]) {
+      ctx.addIssue({ code: 'custom', path: [...path, 'value'], message: 'between: min must be <= max' });
+    }
+  } else if (list !== Array.isArray(c.value)) {
+    ctx.addIssue({
+      code: 'custom',
+      path: [...path, 'value'],
+      message: 'in/notIn need an array value; other operators need a single value',
+    });
+  }
+}
