@@ -106,6 +106,12 @@ describe('limit actions (default workflow)', () => {
     expect(l.pendingAction).toMatchObject({ action: 'UNFREEZE', requestedBy: { name: 'Credit Manager One' } });
     expect((await as('cm1').get('/api/credit-limits?pendingAction=true')).body.map((x: { _id: string }) => x._id)).toContain(limitId);
 
+    // The detail says what each person may do, so the screen shows only buttons that will work.
+    const perms = async (user: string) => (await as(user).get(`/api/credit-limits/${limitId}`)).body.pendingActionPermissions;
+    expect(await perms('cm1')).toEqual({ canDecide: false, cannotDecideReason: expect.stringMatching(/own request/), canWithdraw: true });
+    expect(await perms('head1')).toEqual({ canDecide: true, cannotDecideReason: null, canWithdraw: false });
+    expect(await perms('analyst1')).toMatchObject({ canDecide: false, canWithdraw: false });
+
     // One request at a time; the maker cannot approve; other roles cannot either.
     expect((await as('head1').post(`/api/credit-limits/${limitId}/unfreeze`, { reason: 'again' })).status).toBe(409);
     expect((await as('cm1').post(`/api/credit-limits/${limitId}/pending-action/approve`)).status).toBe(403);

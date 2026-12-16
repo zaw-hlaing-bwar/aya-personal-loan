@@ -106,8 +106,8 @@ export const MY: Record<string, string> = {
   Next: 'နောက်သို့',
 
   // ---- new application / applicant form
-  'Start with the NRC and use “Look up” to pull details from core banking.':
-    'မှတ်ပုံတင်နံပါတ် ဦးစွာထည့်ပြီး “ရှာရန်” ကိုနှိပ်ကာ ဘဏ်စနစ်မှ အချက်အလက်များ ရယူပါ။',
+  'Enter the mobile number: details of an AYA Pay customer fill in automatically.':
+    'ဖုန်းနံပါတ် ထည့်ပါ - AYA Pay ဖောက်သည်ဖြစ်ပါက အချက်အလက်များ အလိုအလျောက် ဖြည့်ပေးပါမည်။',
   'Saving…': 'သိမ်းနေသည်…',
   'Create draft': 'မူကြမ်း ဖန်တီးမည်',
   'Next: add guarantor(s) and upload documents, then submit.': 'နောက်တစ်ဆင့် - အာမခံသူ ထည့်ပြီး စာရွက်စာတမ်းများ တင်ကာ တင်သွင်းပါ။',
@@ -119,7 +119,9 @@ export const MY: Record<string, string> = {
     'မပြည့်စုံသေးပါ - တိုင်း/မြို့နယ်(အမျိုးအစား)နံပါတ်၊ ဥပမာ ၁၂/ဗဟန(နိုင်)၁၂၃၄၅၆',
   'Look up': 'ရှာရန်',
   'Not found in core banking: this will be treated as a new-to-bank customer.': 'ဘဏ်စနစ်တွင် မတွေ့ပါ - ဘဏ်ဖောက်သည်အသစ်အဖြစ် သတ်မှတ်ပါမည်။',
-  'Existing customer {id} since {since}': 'လက်ရှိဖောက်သည် {id} ({since} မှစ၍)',
+  'Filled from AYA Pay: customer {id} since {since}': 'AYA Pay မှ ဖြည့်ပြီး - ဖောက်သည် {id} ({since} မှစ၍)',
+  'Looking up…': 'ရှာနေသည်…',
+  'AYA Pay NRC {nrc} differs from the NRC entered': 'AYA Pay ရှိ မှတ်ပုံတင် {nrc} သည် ထည့်သွင်းထားသော မှတ်ပုံတင်နှင့် မတူပါ',
   'payroll via {employer}': '{employer} မှတစ်ဆင့် လစာထုတ်',
   'avg inflow {amount}': 'ပျမ်းမျှ ဝင်ငွေ {amount}',
   'bank obligations {amount}/month': 'ဘဏ်သို့ လစဉ်ပေးချေရန် {amount}',
@@ -311,6 +313,7 @@ export const MY: Record<string, string> = {
   Start: 'စတင်ရန်',
   'Prefilled from pre-assessment {number} (indicative amount up to {amount}). Complete the remaining details.':
     'ကြိုတင်စိစစ်မှု {number} မှ ဖြည့်ထားသည် (ခန့်မှန်းပမာဏ အများဆုံး {amount})။ ကျန်အချက်အလက်များကို ဖြည့်ပါ။',
+
   // ---- shell and dashboard (redesign)
   'Main menu': 'ပင်မ မီနူး',
   'Close menu': 'မီနူး ပိတ်ရန်',

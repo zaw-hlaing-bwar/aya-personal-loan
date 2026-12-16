@@ -125,6 +125,24 @@ const PROFILES: Profile[] = [
     ],
     scenario: 'Payroll, card paid 40 days late earlier this year, now current (expect REFER)',
   },
+  {
+    // Kept out of the demo data, so a live pre-assessment on stage comes out eligible.
+    customerId: 'CIF0001013', fullName: 'Ko Thiha Zaw', nrc: '12/BAHANA(N)100013', dateOfBirth: '1988-02-14',
+    phone: '09420000013', customerSince: '2016-01-10',
+    payroll: { employerCode: 'GOV-MOE', employerName: 'Ministry of Education' },
+    salary: 700_000, otherInflow: 30_000, spendRatio: 0.85, openingBalance: 800_000, facilities: [],
+    scenario: 'Payroll, government teacher, clean history, no loan with the bank (for a live pre-assessment)',
+  },
+  {
+    customerId: 'CIF0001014', fullName: 'Ma Ei Mon Kyaw', nrc: '9/MAHTANA(N)100014', dateOfBirth: '1990-11-03',
+    phone: '09420000014', customerSince: '2018-03-20',
+    payroll: { employerCode: 'MOU-SMM', employerName: 'Shwe Myint Mo Manufacturing' },
+    salary: 800_000, otherInflow: 40_000, spendRatio: 0.9, openingBalance: 350_000,
+    facilities: [
+      { facilityId: 'CC-661377', type: 'CARD', limit: 1_000_000, outstanding: 250_000, monthlyInstalment: 50_000, currentDpd: 0, maxDpd12m: 40, status: 'ACTIVE' },
+    ],
+    scenario: 'Payroll, card paid 40 days late earlier this year, no application yet (live pre-assessment: expect REFER)',
+  },
 ];
 
 /** Small deterministic PRNG (mulberry32). */
@@ -247,7 +265,14 @@ export class MockCoreBankingAdapter implements CoreBankingAdapter {
   constructor(private readonly clock: () => Date = () => new Date()) {}
 
   async findCustomerByNrc(nrc: string): Promise<CbsCustomer | null> {
-    const p = PROFILES.find((x) => x.nrc === nrc);
+    return this.toCustomer(PROFILES.find((x) => x.nrc === nrc));
+  }
+
+  async findCustomerByPhone(phone: string): Promise<CbsCustomer | null> {
+    return this.toCustomer(PROFILES.find((x) => x.phone === phone));
+  }
+
+  private toCustomer(p: (typeof PROFILES)[number] | undefined): CbsCustomer | null {
     if (!p) return null;
     const now = this.clock();
     return {

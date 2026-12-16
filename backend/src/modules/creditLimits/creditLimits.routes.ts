@@ -5,7 +5,7 @@ import { z } from 'zod';
 import { CreditLimit, LIMIT_STATUSES } from '../../models/CreditLimit.js';
 import { notFound } from '../../common/errors.js';
 import { objectIdSchema, parse } from '../../common/validate.js';
-import { changeLimitStatus, decideLimitAction, withdrawLimitAction } from './creditLimits.service.js';
+import { changeLimitStatus, decideLimitAction, pendingActionPermissions, withdrawLimitAction } from './creditLimits.service.js';
 import { hasRole } from '../../middleware/auth.js';
 import { Application, OPEN_STATUSES } from '../../models/Application.js';
 import { LimitReview, OPEN_REVIEW_STATUSES } from '../../models/LimitReview.js';
@@ -87,7 +87,10 @@ creditLimitsRouter.get('/:id', async (req, res) => {
     .select('limitNumber')
     .lean();
   const numberOf = (x: unknown) => linked.find((k) => String(k._id) === String(x))?.limitNumber ?? null;
-  res.json({ ...decorated, reviews, renewalOfNumber: numberOf(limit.renewalOf), renewedByNumber: numberOf(limit.renewedBy) });
+  res.json({
+    ...decorated, reviews, renewalOfNumber: numberOf(limit.renewalOf), renewedByNumber: numberOf(limit.renewedBy),
+    pendingActionPermissions: pendingActionPermissions(limit.pendingAction, req.actor),
+  });
 });
 
 creditLimitsRouter.post('/:id/review', async (req, res) => {

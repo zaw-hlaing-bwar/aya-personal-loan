@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { categorize, monthEndBalances, nrcOf, splitNrc, toCbsTransaction, yangonDay } from '../src/modules/corebanking/ayaPayCoreBanking.js';
+import { categorize, kycOf, monthEndBalances, nrcOf, splitNrc, toCbsTransaction, yangonDay } from '../src/modules/corebanking/ayaPayCoreBanking.js';
 import { NRC_REGEX } from '../src/common/validate.js';
 
 describe('AYAPay adapter mapping', () => {
@@ -54,5 +54,15 @@ describe('AYAPay adapter mapping', () => {
       { month: '2026-10', balance: 800 },
       { month: '2026-11', balance: 600 },
     ]);
+  });
+});
+
+describe('AYAPay KYC details for the form', () => {
+  it('maps gender, email and address, and leaves blanks out', () => {
+    expect(kycOf({ gender: 'Female', email: ' a@b.mm ', address: 'No. 1, Main St', township: { code: 'MMR013D001', name: 'Kamayut' }, province: { code: 'MMR013', name: 'Yangon' } }))
+      .toEqual({ gender: 'F', email: 'a@b.mm', address: { line: 'No. 1, Main St', township: 'Kamayut', region: 'Yangon' } });
+    expect(kycOf({ gender: 'Male', email: '', address: '', township: null, province: 'Kachin' }))
+      .toEqual({ gender: 'M', email: undefined, address: { line: '', township: '', region: 'Kachin' } });
+    expect(kycOf({ gender: '', email: '', address: '' })).toEqual({ gender: undefined, email: undefined, address: undefined });
   });
 });

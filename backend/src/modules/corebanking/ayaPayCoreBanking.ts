@@ -101,6 +101,20 @@ function monthsBack(now: Date, n: number): string[] {
   });
 }
 
+/** AYAPay township/province: { code, name } (or, on old records, a plain string). */
+export function placeName(v: unknown): string {
+  if (typeof v === 'string') return v.trim();
+  return v && typeof v === 'object' && typeof (v as Doc).name === 'string' ? (v as Doc).name.trim() : '';
+}
+
+/** KYC details for the application form; blank ones are left out so they do not clear what the officer typed. */
+export function kycOf(c: Doc): Pick<CbsCustomer, 'gender' | 'email' | 'address'> {
+  const gender = c.gender === 'Male' ? 'M' : c.gender === 'Female' ? 'F' : undefined;
+  const email = typeof c.email === 'string' && c.email.trim() ? c.email.trim() : undefined;
+  const address = { line: typeof c.address === 'string' ? c.address.trim() : '', township: placeName(c.township), region: placeName(c.province) };
+  return { gender, email, address: address.line || address.township || address.region ? address : undefined };
+}
+
 function pocketStatus(s: unknown): CbsAccount['status'] {
   if (s === 'active') return 'ACTIVE';
   if (s === 'closed') return 'CLOSED';
@@ -145,7 +159,19 @@ export class AyaPayCoreBankingAdapter implements CoreBankingAdapter {
     const matches = await this.customersByNrc(db, nrc);
     // Prefer an active record when the NRC was registered more than once.
     const c = matches.find((x) => x.status === 'active') ?? matches[0];
-    if (!c) return null;
+    return c ? this.toCustomer(db, c) : null;
+  }
+
+  /** AYAPay stores the phone as 09… digits, indexed with status. */
+  async findCustomerByPhone(phone: string): Promise<CbsCustomer | null> {
+    const db = await this.connect();
+    const matches = await db.collection('customer').find({ phone }).toArray();
+    const c = matches.find((x) => x.status === 'active') ?? matches[0];
+    return c ? this.toCustomer(db, c) : null;
+  }
+
+  /** The customer record with its pockets and the last HISTORY_MONTHS of settled transactions. */
+  private async toCustomer(db: Db, c: Doc): Promise<CbsCustomer> {
 
     const id = String(c._id);
     const now = this.clock();
@@ -190,9 +216,10 @@ export class AyaPayCoreBankingAdapter implements CoreBankingAdapter {
     return {
       customerId: String(c.code || id),
       fullName: String(c.name ?? ''),
-      nrc: nrcOf(c) ?? normalizeNrc(nrc),
+      nrc: nrcOf(c) ?? '',
       dateOfBirth: c.birth instanceof Date ? yangonDay(c.birth) : '',
       phone: String(c.phone ?? ''),
+      ...kycOf(c),
       customerSince: since0 instanceof Date ? yangonDay(since0) : yangonDay(now),
       // AYAPay records no payroll agreement or employer code.
       accounts,

@@ -189,6 +189,22 @@ export async function changeLimitStatus(actor: Actor, id: string, op: LimitOp, r
   return updated;
 }
 
+type PendingAction = { requestedBy?: { userId?: string | null } | null; run?: { currentStep?: number | null; steps: unknown } | null };
+
+/** Why the actor may not sign the pending action, or null when they may. */
+function cannotDecide(pa: PendingAction, actor: Actor): string | null {
+  return cannotSign(pa.run!.steps as RunStep[], pa.run!.currentStep ?? 0, actor, {
+    excluded: [{ userId: pa.requestedBy?.userId, reason: 'Maker-checker: you cannot approve your own request' }],
+  });
+}
+
+/** What the actor may do with the limit's pending action, for the screen; null when none is waiting. */
+export function pendingActionPermissions(pa: PendingAction | null | undefined, actor: Actor) {
+  if (!pa?.run) return null;
+  const cannotDecideReason = cannotDecide(pa, actor);
+  return { canDecide: cannotDecideReason === null, cannotDecideReason, canWithdraw: pa.requestedBy?.userId === actor.userId };
+}
+
 /** A checker signs (or rejects) the pending manual action. The last signature applies it. */
 export async function decideLimitAction(actor: Actor, id: string, decision: 'APPROVE' | 'REJECT', comment?: string) {
   const limit = await CreditLimit.findById(id);
@@ -197,9 +213,7 @@ export async function decideLimitAction(actor: Actor, id: string, decision: 'APP
   if (!pa?.action || !pa.run) throw conflict('No action is waiting for approval on this limit');
   const steps = pa.run.steps as unknown as RunStep[];
   const current = pa.run.currentStep ?? 0;
-  const why = cannotSign(steps, current, actor, {
-    excluded: [{ userId: pa.requestedBy?.userId, reason: 'Maker-checker: you cannot approve your own request' }],
-  });
+  const why = cannotDecide(pa, actor);
   if (why) throw forbidden(why);
   const signedBefore = steps[current].approvals?.length ?? 0;
   const guard = { _id: id, 'pendingAction.requestedAt': pa.requestedAt, 'pendingAction.run.currentStep': current };

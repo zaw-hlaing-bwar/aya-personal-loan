@@ -3,7 +3,7 @@ import { Types } from 'mongoose';
 import { Actor, actorRef } from '../../common/actor.js';
 import { badRequest, conflict, forbidden, notFound } from '../../common/errors.js';
 import { MAKER_ROLES, Role } from '../../common/roles.js';
-import { nrcSchema } from '../../common/validate.js';
+import { nrcSchema, phoneSchema } from '../../common/validate.js';
 import {
   Application,
   ApplicationDocument,
@@ -44,7 +44,7 @@ export const applicantSchema = z.object({
   dateOfBirth: pastDate,
   gender: z.enum(['M', 'F', 'OTHER']).optional(),
   maritalStatus: z.enum(['SINGLE', 'MARRIED', 'DIVORCED', 'WIDOWED']).optional(),
-  phone: z.string().regex(/^(\+?95|0)9\d{7,10}$/, 'Myanmar mobile number, e.g. 09xxxxxxxxx'),
+  phone: phoneSchema,
   email: z.string().email().optional().or(z.literal('')),
   address: address.optional(),
   // No .default(): in zod 4 a .partial() schema would still fill defaults and wipe stored values on PATCH.
@@ -94,7 +94,7 @@ export const guarantorSchema = z.object({
   fullName: z.string().min(2).max(200),
   nrc: nrcSchema,
   dateOfBirth: pastDate,
-  phone: z.string().regex(/^(\+?95|0)9\d{7,10}$/, 'Myanmar mobile number, e.g. 09xxxxxxxxx'),
+  phone: phoneSchema,
   address: address.optional(),
   relationship: z.string().min(2).max(100),
   employerName: z.string().max(200).optional(),

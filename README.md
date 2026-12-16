@@ -53,6 +53,8 @@ Use these NRCs on the *New application* screen (**Look up** prefills the form). 
 | `5/MAYANA(N)100006` | Written-off loan (auto-declined) |
 | `12/LAMANA(N)100007` | Low inflows (income knock-out) |
 | `14/PATHANA(N)100008` | Account only ~3 months old (treated as new-to-bank) |
+| `12/BAHANA(N)100013` | Payroll, government teacher, clean, no loan with the bank: kept out of the demo data so a live pre-assessment comes out eligible (mobile `09420000013`, payroll account `00000101301`) |
+| `9/MAHTANA(N)100014` | Payroll, card paid 40 days late earlier this year, no application: a live pre-assessment is referred (mobile `09420000014`, payroll account `00000101401`) |
 
 ## How an application flows
 

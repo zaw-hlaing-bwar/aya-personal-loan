@@ -43,4 +43,14 @@ export const nrcSchema = z.string().transform((v, ctx) => {
   return n;
 });
 
+/** Myanmar mobile number, stored the way AYAPay stores it: 09 then 7–10 digits (+959 / 959 become 09). */
+export const phoneSchema = z.string().transform((v, ctx) => {
+  const n = v.replace(/[\s-]/g, '').replace(/^\+?959/, '09');
+  if (!/^09\d{7,10}$/.test(n)) {
+    ctx.addIssue({ code: 'custom', message: 'Myanmar mobile number, e.g. 09xxxxxxxxx' });
+    return z.NEVER;
+  }
+  return n;
+});
+
 export const objectIdSchema = z.string().regex(/^[a-f0-9]{24}$/i, 'Invalid id');

@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { api } from '../lib/api';
+import { useRef, useState } from 'react';
+import { api, ApiError, errorText } from '../lib/api';
 import { EMPLOYMENT_TYPES, isContract, needsPreviousJob } from '../lib/employment';
 import { label, mmk } from '../lib/format';
 import { useT } from '../lib/i18n';
@@ -35,8 +35,12 @@ export const emptyApplicant = (): ApplicantFormValue => ({
 interface CbsLookup {
   customerId: string;
   fullName: string;
+  nrc: string;
   dateOfBirth: string;
   phone: string;
+  gender: 'M' | 'F' | null;
+  email: string | null;
+  address: { line: string; township: string; region: string } | null;
   customerSince: string;
   payroll: { employerCode: string; employerName: string } | null;
   features: { avgMonthlyInflow: number | null; avgSalary: number | null; internalMonthlyObligations: number; currentDpd: number | null };
@@ -54,6 +58,12 @@ export function ApplicantForm({
   const employers = useAsync(() => api.get<Employer[]>('/employers'), []);
   const [lookup, setLookup] = useState<CbsLookup | null>(null);
   const [lookupMsg, setLookupMsg] = useState<string | null>(null);
+  const [looking, setLooking] = useState(false);
+  /** Phone of the last look-up, so leaving the field again does not overwrite the officer's edits. */
+  const lookedUp = useRef('');
+  /** The form as it is now: the reply arrives after a delay, and must not undo what was typed meanwhile. */
+  const latest = useRef(value);
+  latest.current = value;
   const a = value.applicant;
   const t = useT();
 
@@ -66,27 +76,46 @@ export function ApplicantForm({
     <input type="date" value={value?.slice(0, 10) ?? ''} onChange={(e) => onPick(e.target.value || null)} />
   );
 
-  const doLookup = async () => {
+  /** Fills the form from AYA Pay: every field AYA Pay holds, except an NRC already typed (flagged if it differs). */
+  const doLookup = async (force = false) => {
+    const phone = a.phone.trim();
+    if (!phone || looking || (!force && phone === lookedUp.current)) return;
+    lookedUp.current = phone;
     setLookupMsg(null);
     setLookup(null);
+    setLooking(true);
     try {
-      const c = await api.get<CbsLookup>(`/core-banking/customers?nrc=${encodeURIComponent(a.nrc)}`);
+      const c = await api.get<CbsLookup>(`/core-banking/customers?phone=${encodeURIComponent(phone)}`);
       setLookup(c);
+      const cur = latest.current;
+      const ap = cur.applicant;
       const emp = c.payroll ? employers.data?.find((e) => e.code === c.payroll!.employerCode) : undefined;
       onChange({
-        ...value,
+        ...cur,
         applicant: {
-          ...a,
-          fullName: a.fullName || c.fullName,
-          dateOfBirth: a.dateOfBirth || c.dateOfBirth,
-          phone: a.phone || c.phone,
+          ...ap,
+          phone: c.phone,
+          fullName: c.fullName || ap.fullName,
+          nrc: ap.nrc || c.nrc,
+          dateOfBirth: c.dateOfBirth || ap.dateOfBirth,
+          gender: c.gender ?? ap.gender,
+          email: c.email || ap.email,
+          address: {
+            line: c.address?.line || ap.address?.line || '',
+            township: c.address?.township || ap.address?.township || '',
+            region: c.address?.region || ap.address?.region || '',
+          },
           employment: emp
-            ? { ...a.employment, employerId: emp._id, employerName: emp.name, employmentType: emp.tier === 'GOVERNMENT' ? 'GOVERNMENT' : 'SALARIED' }
-            : a.employment,
+            ? { ...ap.employment, employerId: emp._id, employerName: emp.name, employmentType: emp.tier === 'GOVERNMENT' ? 'GOVERNMENT' : 'SALARIED' }
+            : ap.employment,
         },
       });
-    } catch {
-      setLookupMsg(t('Not found in core banking: this will be treated as a new-to-bank customer.'));
+    } catch (err) {
+      setLookupMsg(err instanceof ApiError && err.status === 404
+        ? t('Not found in core banking: this will be treated as a new-to-bank customer.')
+        : errorText(err));
+    } finally {
+      setLooking(false);
     }
   };
 
@@ -95,16 +124,34 @@ export function ApplicantForm({
       <h3>{t('Customer')}</h3>
       <div className="form-grid">
         <label className="field">
-          {t('NRC')}
+          {t('Mobile phone')}
           <div className="actions" style={{ flexWrap: 'nowrap' }}>
-            <NrcInput value={a.nrc} disabled={nrcLocked} onChange={(v) => set({ nrc: v })} style={{ flex: 1 }} />
+            <input
+              value={a.phone}
+              onChange={(e) => set({ phone: e.target.value })}
+              placeholder="09xxxxxxxxx"
+              style={{ flex: 1 }}
+              onBlur={nrcLocked ? undefined : () => doLookup()}
+              onKeyDown={nrcLocked ? undefined : (e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  doLookup(true);
+                }
+              }}
+            />
             {!nrcLocked && (
-              <button type="button" className="small" onClick={doLookup} disabled={!a.nrc}>{t('Look up')}</button>
+              <button type="button" className="small" onClick={() => doLookup(true)} disabled={!a.phone || looking}>
+                {looking ? t('Looking up…') : t('Look up')}
+              </button>
             )}
           </div>
+        </label>
+        <label className="field">
+          {t('NRC')}
+          <NrcInput value={a.nrc} disabled={nrcLocked} onChange={(v) => set({ nrc: v })} />
           {!nrcLocked && <NrcHint value={a.nrc} />}
         </label>
-        <label className="field span-2">
+        <label className="field">
           {t('Full name')}
           <input value={a.fullName} onChange={(e) => set({ fullName: e.target.value })} />
         </label>
@@ -112,11 +159,12 @@ export function ApplicantForm({
           <div className="span-3">
             {lookup ? (
               <Alert tone="info">
-                {t('Existing customer {id} since {since}', { id: lookup.customerId, since: lookup.customerSince })}
+                {t('Filled from AYA Pay: customer {id} since {since}', { id: lookup.customerId, since: lookup.customerSince })}
                 {lookup.payroll ? ` · ${t('payroll via {employer}', { employer: lookup.payroll.employerName })}` : ''}
                 {' · '}{t('avg inflow {amount}', { amount: mmk(lookup.features.avgMonthlyInflow) })}
                 {' · '}{t('bank obligations {amount}/month', { amount: mmk(lookup.features.internalMonthlyObligations) })}
                 {lookup.features.currentDpd ? ` · ⚠ ${t('currently {days} days overdue', { days: lookup.features.currentDpd })}` : ''}
+                {lookup.nrc && a.nrc && lookup.nrc !== a.nrc ? ` · ⚠ ${t('AYA Pay NRC {nrc} differs from the NRC entered', { nrc: lookup.nrc })}` : ''}
               </Alert>
             ) : (
               <Alert tone="warn">{lookupMsg}</Alert>
@@ -139,10 +187,6 @@ export function ApplicantForm({
             <option value="">—</option>
             {['SINGLE', 'MARRIED', 'DIVORCED', 'WIDOWED'].map((m) => <option key={m} value={m}>{t(label(m))}</option>)}
           </select>
-        </label>
-        <label className="field">
-          {t('Mobile phone')}
-          <input value={a.phone} onChange={(e) => set({ phone: e.target.value })} placeholder="09xxxxxxxxx" />
         </label>
         <label className="field">
           {t('Email')}

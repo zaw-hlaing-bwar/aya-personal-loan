@@ -50,7 +50,10 @@ export function CreditLimitsPage() {
                 <tr key={l._id} className="clickable" onClick={() => setOpenId(l._id)}>
                   <td className="mono">{l.limitNumber}</td>
                   <td>{l.customer.fullName}<div className="small muted mono">{l.customer.nrc}</div></td>
-                  <td><Badge value={l.status} />{l.status === 'FROZEN' && l.freezeSource && <div className="small muted">by {l.freezeSource.toLowerCase()}</div>}</td>
+                  <td>
+                    <Badge value={l.status} />{l.status === 'FROZEN' && l.freezeSource && <div className="small muted">by {l.freezeSource.toLowerCase()}</div>}
+                    {l.pendingAction && <div className="small"><Badge value={`${l.pendingAction.action}_REQUESTED`} tone="warn" /></div>}
+                  </td>
                   <td><Grade g={l.grade} /></td>
                   <td className="num">{mmk(l.approvedLimit)}</td>
                   <td className="num">{mmk(l.availableLimit)}</td>
@@ -77,7 +80,11 @@ export function CreditLimitsPage() {
 function LimitModal({ id, onClose, onChanged }: { id: string; onClose: () => void; onChanged: () => void }) {
   const { hasRole } = useAuth();
   const nav = useNavigate();
-  const { data: l, error, loading, reload } = useAsync(() => api.get<CreditLimit & { reviews: LimitReview[]; renewalOfNumber: string | null; renewedByNumber: string | null }>(`/credit-limits/${id}`), [id]);
+  const { data: l, error, loading, reload } = useAsync(() => api.get<CreditLimit & {
+    reviews: LimitReview[]; renewalOfNumber: string | null; renewedByNumber: string | null;
+    /** What this user may do with the pending action; null when none is waiting. */
+    pendingActionPermissions: { canDecide: boolean; cannotDecideReason: string | null; canWithdraw: boolean } | null;
+  }>(`/credit-limits/${id}`), [id]);
   const [actionError, setActionError] = useState<string | null>(null);
   const [reviewId, setReviewId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -99,6 +106,14 @@ function LimitModal({ id, onClose, onChanged }: { id: string; onClose: () => voi
   const changeStatus = (op: 'freeze' | 'unfreeze' | 'cancel') => {
     const reason = window.prompt(`Reason to ${op} this limit?`);
     if (reason) void act(() => api.post(`/credit-limits/${id}/${op}`, { reason }));
+  };
+  const decide = (decision: 'approve' | 'reject') => {
+    const comment = window.prompt(decision === 'approve' ? 'Comment (optional)' : 'Reason for rejecting?');
+    if (comment === null || (decision === 'reject' && !comment.trim())) return;
+    void act(() => api.post(`/credit-limits/${id}/pending-action/${decision}`, { comment: comment.trim() || undefined }));
+  };
+  const withdraw = () => {
+    if (window.confirm('Withdraw this request?')) void act(() => api.post(`/credit-limits/${id}/pending-action/withdraw`));
   };
   const runReview = () =>
     act(async () => {
@@ -127,6 +142,28 @@ function LimitModal({ id, onClose, onChanged }: { id: string; onClose: () => voi
               <button className="link" onClick={() => setReviewId(l.openReview!._id)}>Open it →</button>
             </Alert>
           )}
+          {l.pendingAction && (() => {
+            const pa = l.pendingAction;
+            const perm = l.pendingActionPermissions;
+            const step = pa.run.steps[pa.run.currentStep];
+            return (
+              <Alert tone="warn">
+                <b>{label(pa.action)} requested</b> by {pa.requestedBy?.name} on {dateTime(pa.requestedAt)}: {pa.reason}
+                {step && (
+                  <div className="small">
+                    Waiting for {step.name} ({step.roles.map((r) => label(r)).join(' or ')}
+                    {step.approvalsRequired > 1 ? `, ${step.approvals.length} of ${step.approvalsRequired} signed` : ''})
+                  </div>
+                )}
+                <div className="actions" style={{ marginTop: 8 }}>
+                  {perm?.canDecide && <button className="primary" disabled={busy} onClick={() => decide('approve')}>Approve {label(pa.action).toLowerCase()}</button>}
+                  {perm?.canDecide && <button className="danger" disabled={busy} onClick={() => decide('reject')}>Reject</button>}
+                  {perm?.canWithdraw && <button disabled={busy} onClick={withdraw}>Withdraw request</button>}
+                  {!perm?.canDecide && !perm?.canWithdraw && perm?.cannotDecideReason && <span className="small muted">{perm.cannotDecideReason}</span>}
+                </div>
+              </Alert>
+            );
+          })()}
           <KV rows={[
             ['Status', <><Badge value={l.status} />{l.freezeSource && l.status === 'FROZEN' ? <span className="small muted"> frozen by {l.freezeSource.toLowerCase()}</span> : null}</>],
             ['Customer', `${l.customer.fullName} (${l.customer.nrc})`],
@@ -153,7 +190,7 @@ function LimitModal({ id, onClose, onChanged }: { id: string; onClose: () => voi
             {hasRole('CREDIT_ANALYST', 'CREDIT_MANAGER', 'CREDIT_HEAD') && ['ACTIVE', 'FROZEN'].includes(l.status) && !l.openReview && (
               <button disabled={busy} onClick={runReview}>Run review now</button>
             )}
-            {hasRole('CREDIT_MANAGER', 'CREDIT_HEAD') && (
+            {hasRole('CREDIT_MANAGER', 'CREDIT_HEAD') && !l.pendingAction && (
               <>
                 {l.status === 'ACTIVE' && <button disabled={busy} onClick={() => changeStatus('freeze')}>Freeze</button>}
                 {l.status === 'FROZEN' && <button disabled={busy} onClick={() => changeStatus('unfreeze')}>Unfreeze</button>}

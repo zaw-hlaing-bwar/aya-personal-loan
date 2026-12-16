@@ -46,7 +46,7 @@ export function NewApplicationPage() {
       <div className="page-head">
         <div>
           <h1>{t('New application')}</h1>
-          <div className="muted">{t('Start with the NRC and use “Look up” to pull details from core banking.')}</div>
+          <div className="muted">{t('Enter the mobile number: details of an AYA Pay customer fill in automatically.')}</div>
         </div>
       </div>
       <form onSubmit={submit}>

@@ -42,10 +42,8 @@ describe('Myanmar-script NRC', () => {
 describe('Myanmar-script NRC through the API', () => {
   afterAll(() => mongoose.disconnect());
 
-  it('stores the English form, looks up core banking, and finds the application by either script', async () => {
+  it('stores the English form and finds the application by either script', async () => {
     await setupDb();
-    const cbs = await as('officer1').get(`/api/core-banking/customers?nrc=${encodeURIComponent('၁၂/ဗဟန(နိုင်)၁၀၀၀၀၁')}`);
-    expect(cbs.status).toBe(200);
     const created = await as('officer1').post('/api/applications', {
       applicant: {
         fullName: 'ဒေါ်အေးအေးမွန်', nrc: '၁၂/ဗဟန(နိုင်)၁၀၀၀၀၁', dateOfBirth: '1986-04-12', phone: '09420000001',
